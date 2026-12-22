@@ -476,15 +476,15 @@ details.grads li span.en{flex:1;font-family:var(--serif);font-size:16px;color:va
    src: 'hufs' = 기존 HUFS Contents 지문, 'ai' = 생성형 AI(Claude)로 만든 예시 지문 */
 
 const BOOKS = [
-  { id:'eow1',  level:'중급', title:'The Essence of Writing 1', sub:'Paragraphs with Infographics' },
-  { id:'eow2',  level:'중급', title:'The Essence of Writing 2', sub:'Genre-based Approach', module:true, pages:['p1','p2','p3'] },
+  { id:'eow1',  level:'중급', title:'The Essence of Writing 1', sub:'Paragraphs with Infographics', module:true, pages:['p1','p2','p3'] },
+  { id:'eow2',  level:'중급', title:'The Essence of Writing 2', sub:'Genre-based Approach' },
   { id:'gram1', level:'고급', title:'대학영어1 실용영문법', sub:'Practical English Grammar' },
   { id:'gram2', level:'고급', title:'대학영어2 실용영문법', sub:'Practical English Grammar' },
 ];
 
 /* 한 Module(Narration) = Session 3개. 세션마다 듣고 읽기 → 따라 말하기(AI 피드백) → 확인 퀴즈.
    mins: 예상 학습시간(분). quiz: listen(듣고 고르기), choice(고르기), blank(빈칸), order(차례대로 누르기). a는 정답 번호 */
-const MODULE = { book:'eow2', name:'Narration' };
+const MODULE = { book:'eow1', unit:'Unit 1', name:'Narration' };
 const PAGES = {
   p1:{ title:'What Is Narration?', src:'hufs', mins:12, goal:'서술이 무엇인지 읽고, 문장을 또렷하게 말해요', sents:['s1','s2','s3','s4','s5'], quiz:[
     { type:'listen', q:'들려주는 단어를 고르세요', say:'vest', ipa:'/vest/', opts:['best','vest'], ipas:['/best/','/vest/'], a:1,
@@ -955,12 +955,12 @@ VIEW.home = () => {
     const next = p.sents.find(id => !hist(id).length) || p.sents[0], doneN = practiced(pid).length;
     const c = contour(next, 3), W = c.width, H = 46;
     const line = smooth(c.pts.map(pt => [pt.x, 6 + (1 - pt.nat) * (H - 12)]));
-    card = `<p class="crumb">The Essence of Writing 2 › ${MODULE.name}</p>
+    card = `<p class="crumb">The Essence of Writing 1 › ${MODULE.unit} ${MODULE.name}</p>
       <h2>Session ${sno(pid)}. <span lang="en">${esc(p.title)}</span></h2>${p.src === 'ai' ? `<span class="tag ai">${AI_TAG}</span>` : ''}
       <p class="quote" lang="en">${esc(SENT[next].en)}</p>
       <svg class="motif" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${line}" fill="none" stroke="#7FD2DA" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
       <p class="meta">약 ${p.mins}분 · 문장 ${p.sents.length}개 가운데 ${doneN}개 연습</p>`;
-  } else card = `<p class="crumb">The Essence of Writing 2 › ${MODULE.name}</p>
+  } else card = `<p class="crumb">The Essence of Writing 1 › ${MODULE.unit} ${MODULE.name}</p>
       <p class="quote" style="font-family:var(--sans);font-weight:800">${MODULE.name} 모듈을 마쳤어요</p>
       <p class="meta">세 세션의 점수 변화와 더 연습할 소리를 리포트에 정리했어요.</p>`;
   const rvCats = [...new Set(S.review.flatMap(catsOf))].slice(0, 2).map(k => CATS[k].name).join(', ');
@@ -991,8 +991,8 @@ VIEW.book = r => {
     <ul class="list sessions">${sessionRows()}</ul>
     <button class="btn block" style="margin-top:14px" data-act="go" data-to="#/mreport">모듈 결과 리포트</button>
     <p class="notice">이 프로토타입은 Narration 모듈 하나로 시연합니다. 세션마다 듣고 읽기, 따라 말하기, 확인 퀴즈 순서로 진행합니다. 원하는 세션부터 열어도 됩니다.</p>` : `
-    <div class="notice">이 프로토타입은 The Essence of Writing 2의 Narration 모듈로 시연합니다. 같은 학습 흐름이 모든 영어 콘텐츠에 똑같이 적용됩니다.
-      <button class="btn primary block" data-act="go" data-to="#/book/eow2">Narration 모듈로 가기</button></div>`;
+    <div class="notice">이 프로토타입은 The Essence of Writing 1의 Narration 모듈로 시연합니다. 같은 학습 흐름이 모든 영어 콘텐츠에 똑같이 적용됩니다.
+      <button class="btn primary block" data-act="go" data-to="#/book/eow1">Narration 모듈로 가기</button></div>`;
   return `<header class="bar"><button class="ib" data-act="back" data-parent="#/home" aria-label="뒤로">${ico('back')}</button><h1>영어 콘텐츠</h1></header>
   <div class="scroll pad"><div class="bookhead"><span class="lvl">${b.level}</span><h2>${esc(b.title)}</h2><p>${esc(b.sub)}</p></div>${body}</div>`;
 };
@@ -1009,7 +1009,7 @@ VIEW.page = r => {
   const p = PAGES[r.id], n = PAGE_ORDER.indexOf(r.id), did = practiced(r.id).length, q = quizOf(r.id);
   S.lastPage = r.id; save();
   pageSel = p.sents.find(id => !hist(id).length) || p.sents[0]; autoplay = false;
-  return `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow2" aria-label="뒤로">${ico('back')}</button><h1>Session ${n + 1}</h1><span class="step">약 ${p.mins}분</span>
+  return `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow1" aria-label="뒤로">${ico('back')}</button><h1>Session ${n + 1}</h1><span class="step">약 ${p.mins}분</span>
     <button class="ib" data-act="bm" data-id="${r.id}" aria-pressed="${!!S.bm[r.id]}" aria-label="북마크">${ico('mark')}</button></header>
   <ol class="stepper" id="stepper" aria-label="세션 진행 단계">${stepper(r.id)}</ol>
   <div class="scroll" id="pscroll">
@@ -1345,7 +1345,7 @@ function showIpa() {                // 영어 음성이 없는 기기나 소리�
 const statBox = rows => `<div class="stats">${rows.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
 VIEW.sdone = r => {
   const pid = r.id, p = PAGES[pid], q = quizOf(pid), n = sno(pid);
-  const bar = `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow2 #/page/${pid}" aria-label="뒤로">${ico('back')}</button><h1>Session ${n} 결과</h1></header>`;
+  const bar = `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow1 #/page/${pid}" aria-label="뒤로">${ico('back')}</button><h1>Session ${n} 결과</h1></header>`;
   if (!q) return `${bar}<div class="scroll"><div class="empty"><b>아직 마치지 않은 세션이에요</b>확인 퀴즈까지 풀면 결과가 나와요.<br>
     <button class="btn primary" data-act="go-r" data-to="#/page/${pid}">이 세션 학습하기</button></div></div>`;
   S.lastPage = pid;
@@ -1370,7 +1370,7 @@ VIEW.sdone = r => {
 VIEW.mreport = () => {
   const doneP = PAGE_ORDER.filter(quizOf), fin = doneP.length === PAGE_ORDER.length, up = nextUp();
   const ids = PAGE_ORDER.flatMap(practiced), avg = avgLast(ids), qn = doneP.reduce((a, p) => a + quizOf(p).length, 0), qr = doneP.reduce((a, p) => a + right(p), 0);
-  return `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow2 #/report" aria-label="뒤로">${ico('back')}</button><h1>모듈 결과 리포트</h1></header>
+  return `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow1 #/report" aria-label="뒤로">${ico('back')}</button><h1>모듈 결과 리포트</h1></header>
   <div class="scroll"><div class="donehead"><h2>${fin ? `${MODULE.name} 모듈을 마쳤어요` : `세션 ${PAGE_ORDER.length}개 가운데 ${doneP.length}개를 마쳤어요`}</h2>
       <p>${fin ? '세 세션의 기록을 모아 정리했어요.' : '세션을 모두 마치면 전체 결과가 채워져요.'}</p></div>
     <div class="pad" style="padding-top:14px">
@@ -1518,7 +1518,7 @@ function infoSheet() {
     <h3>학습 구성</h3><ul><li>Module 1개(Narration) 안에 Session 3개, 모두 약 ${totalMins}분</li><li>세션마다 듣고 읽기 → 따라 말하기와 AI 피드백 → 확인 퀴즈, 세 세션을 마치면 모듈 결과 리포트</li></ul>
     <h3>실제로 동작하는 것</h3><ul><li>화면 이동, 세션 진행, 확인 퀴즈 채점, 북마크, 뜻 보기</li><li>마이크 녹음과 내 발음 다시 듣기 (마이크를 허용한 경우)</li><li>원어민 발음 재생 (기기에 내장된 영어 음성 사용)</li><li>70점 미만 자동 복습, 85점 이상 졸업 규칙과 기록 저장</li></ul>
     <h3>시연용 예시 데이터</h3><ul><li>발음 점수, 단어별 판정, 억양 곡선은 문장마다 미리 정해 둔 값입니다. 다시 도전할수록 점수가 오르도록 짜여 있습니다.</li><li>AI 코치의 한마디와 총평은 미리 써 둔 문구를 기록에 맞춰 보여 줍니다.</li></ul>
-    <h3>콘텐츠 출처와 생성형 AI 활용</h3><ul><li>Session 1 ‘What Is Narration?’ 지문: HUFS Contents 앱의 The Essence of Writing (앱 스토어에 공개된 화면)</li><li>‘${AI_TAG}’ 표시가 붙은 영어 문장(Session 2·3), ‘${AI_QUIZ_TAG}’ 표시가 붙은 퀴즈 9문항, 모든 한국어 뜻풀이, 발음 피드백과 총평 문구: 생성형 AI Claude(Anthropic)로 작성</li><li>화면 설계와 코드: Claude Code를 활용해 제작</li></ul>
+    <h3>콘텐츠 출처와 생성형 AI 활용</h3><ul><li>Session 1 ‘What Is Narration?’ 지문: HUFS Contents 앱의 The Essence of Writing 1 › Unit 1 Narration</li><li>‘${AI_TAG}’ 표시가 붙은 영어 문장(Session 2·3), ‘${AI_QUIZ_TAG}’ 표시가 붙은 퀴즈 9문항, 모든 한국어 뜻풀이, 발음 피드백과 총평 문구: 생성형 AI Claude(Anthropic)로 작성</li><li>화면 설계와 코드: Claude Code를 활용해 제작</li></ul>
     <button class="btn block" data-act="sample">예시 기록 불러오기</button>
     <button class="btn block" data-act="reset">처음부터 다시 시작하기</button></div>`, '프로토타입 안내');
 }

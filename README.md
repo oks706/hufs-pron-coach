@@ -29,6 +29,6 @@ HTML 파일 하나로 만든 모바일 웹 앱입니다. 설치, 로그인, 빌�
 
 ## 콘텐츠 출처와 생성형 AI 활용
 
-- Session 1 ‘What Is Narration?’ 지문: HUFS Contents 앱의 영어 콘텐츠
+- Session 1 ‘What Is Narration?’ 지문: HUFS Contents 앱의 The Essence of Writing 1 › Unit 1 Narration
 - Session 2·3 지문 8문장, 확인 퀴즈 9문항, 한국어 뜻풀이, 피드백 문구: 생성형 AI Claude(Anthropic)로 작성. 지문과 퀴즈에는 화면에 ‘AI 생성’ 표시를 붙였습니다.
 - 화면 설계와 코드: Claude Code를 활용해 제작
