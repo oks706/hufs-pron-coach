@@ -1,0 +1,1594 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#00616B">
+<title>HUFS Contents 발음 코치 프로토타입</title>
+<style>
+/* ───────────────────────── 토큰 ─────────────────────────
+   청록 = 교재·원어민(기존 HUFS Contents 헤더색을 이음), 보라 = 나(내 목소리).
+   초록·호박·빨강은 정확도 판정에만 쓴다. */
+:root{
+  --teal:#00616B; --teal-deep:#06383E; --teal-tint:#E2EEEE;
+  --nat:#0A93A6;                      /* 그래프의 원어민 선 */
+  --me:#7A3BD1; --me-tint:#F0E9FB;    /* 내 목소리: 녹음 버튼·내 발음 선 */
+  --ink:#10262A; --ink-2:#465A5E; --ink-3:#5E6F73;  /* ink-3도 흰 바탕 5:1, 연회색 바탕 4.5:1 이상(WCAG AA) */
+  --line:#D7E1E0; --mist:#F0F4F3; --paper:#FFFFFF;
+  --good:#0F7A56; --good-tint:#DFF2EA;
+  --fair:#8F5400; --fair-mark:#E9A01B; --fair-tint:#FFF0D2;
+  --weak:#B92743; --weak-mark:#D5344F; --weak-tint:#FCE4E8;
+  --sans:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",Roboto,sans-serif;
+  --serif:"Iowan Old Style","Charter","Bitstream Charter","Noto Serif","Source Serif 4",Georgia,"Times New Roman",serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:var(--sans);font-size:15px;line-height:1.5;color:var(--ink);background:#D5E1E0;
+  -webkit-font-smoothing:antialiased;word-break:keep-all;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation}
+h1,h2,h3,p,ul,ol{margin:0;padding:0}
+ul,ol{list-style:none}
+:focus-visible{outline:3px solid var(--me);outline-offset:2px;border-radius:6px}
+.serif{font-family:var(--serif)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ───────────────────────── 무대와 휴대폰 틀 ───────────────────────── */
+.stage{height:100vh;height:100dvh;display:grid;place-items:center}
+.app{position:relative;width:100%;height:100vh;height:100dvh;background:var(--mist);overflow:hidden}
+.guide{display:none}
+/* 휴대폰 틀과 안내는 넓고 충분히 높은 화면에서만. 가로로 돌린 휴대폰(높이 600 미만)은 전체 화면 앱으로 둔다. */
+@media (min-width:760px) and (min-height:600px){
+  .stage{grid-template-columns:minmax(0,340px) 392px;gap:64px;justify-content:center;padding:28px}
+  .app{width:392px;height:min(828px,calc(100dvh - 56px));border-radius:34px;
+    box-shadow:0 0 0 10px #132A2E,0 34px 60px -24px rgba(6,56,62,.55)}
+  .guide{display:block;color:var(--teal-deep)}
+  .guide h1{font-size:34px;line-height:1.2;font-weight:800;letter-spacing:-.02em}
+  .guide .sub{margin-top:10px;color:var(--ink-2)}
+  .guide ol{margin-top:28px;counter-reset:g;display:grid;gap:14px}
+  .guide li{counter-increment:g;display:grid;grid-template-columns:26px 1fr;gap:10px;font-size:14.5px;color:var(--ink)}
+  .guide li::before{content:counter(g);font-family:var(--serif);font-size:18px;color:var(--teal);line-height:1.25}
+  .guide .note{margin-top:28px;padding-top:16px;border-top:1px solid #B9CBCA;font-size:13px;color:var(--ink-2)}
+}
+
+/* ───────────────────────── 화면 전환 ───────────────────────── */
+.view{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--mist)}
+.view.in-push{animation:inR .3s var(--ease)}
+.view.out-push{animation:outL .3s var(--ease) forwards}
+.view.in-pop{animation:inL .28s var(--ease)}
+.view.out-pop{animation:outR .28s var(--ease) forwards;z-index:2}
+.view.in-fade{animation:fade .18s ease-out}
+@keyframes inR{from{transform:translateX(100%)}}
+@keyframes outL{to{transform:translateX(-22%);opacity:.5}}
+@keyframes inL{from{transform:translateX(-22%);opacity:.5}}
+@keyframes outR{to{transform:translateX(100%)}}
+@keyframes fade{from{opacity:0}}
+.scroll{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.pad{padding:20px 20px 28px}
+
+/* ───────────────────────── 공통 부품 ───────────────────────── */
+.bar{flex:none;display:flex;align-items:center;gap:2px;min-height:56px;padding:0 8px;padding-top:env(safe-area-inset-top);background:var(--paper);border-bottom:1px solid var(--line)}
+.bar h1{flex:1;min-width:0;font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .step{font-size:13px;color:var(--ink-3);font-weight:600;padding-right:10px;font-variant-numeric:tabular-nums}
+.ib{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;color:var(--ink-2)}
+.ib:active{background:var(--mist)}
+.ib[aria-pressed="true"]{color:var(--teal)}
+.ib[aria-pressed="true"] svg{fill:currentColor}
+
+.tabs{flex:none;display:grid;grid-template-columns:repeat(3,1fr);background:var(--paper);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.tab{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 0 8px;font-size:11.5px;font-weight:600;color:var(--ink-3)}
+.tab[aria-current="page"]{color:var(--teal)}
+.tab .cnt{position:absolute;top:4px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--me);color:#fff;font-size:11px;line-height:18px;text-align:center}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 20px;border-radius:14px;font-weight:700;font-size:15.5px;white-space:nowrap;background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--ink)}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:var(--teal);color:#fff;box-shadow:none}
+.btn.me{background:var(--me);color:#fff;box-shadow:none}
+.btn.block{display:flex;width:100%}
+.btn svg.i{width:20px;height:20px}
+.pill{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:22px;font-size:14px;font-weight:600;white-space:nowrap;background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--ink-2)}
+.pill svg.i{width:18px;height:18px}
+.pill.nat{color:var(--teal);box-shadow:inset 0 0 0 1.5px #9CC3C6}
+.pill.mine{color:var(--me);box-shadow:inset 0 0 0 1.5px #CDB8EF}
+.pill[aria-pressed="true"]{background:var(--teal-tint);color:var(--teal);box-shadow:inset 0 0 0 1.5px var(--teal)}
+.pill.playing{background:var(--teal);color:#fff;box-shadow:none}
+.pill.mine.playing{background:var(--me)}
+.lvl{display:inline-block;padding:1px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#1F3A5F;color:#fff}
+.tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;font-size:11.5px;font-weight:700;background:var(--me-tint);color:var(--me)}
+.sec-h{font-size:13.5px;font-weight:700;color:var(--ink-2);margin:26px 0 10px}
+.sc{flex:none;min-width:38px;height:26px;padding:0 8px;border-radius:13px;display:inline-grid;place-items:center;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.sc.good{background:var(--good-tint);color:var(--good)}
+.sc.fair{background:var(--fair-tint);color:var(--fair)}
+.sc.weak{background:var(--weak-tint);color:var(--weak)}
+
+/* 문장 속 단어 표시: 색만이 아니라 밑줄 모양으로도 구분한다 */
+.w{font:inherit;border-radius:4px;padding:0 1px}
+.w[data-lv="1"]{text-decoration:underline dotted var(--fair-mark);text-decoration-thickness:3px;text-underline-offset:7px}
+.w[data-lv="2"]{color:var(--weak);text-decoration:underline wavy var(--weak-mark);text-decoration-thickness:1.5px;text-underline-offset:7px}
+.w.fixed{text-decoration:underline solid var(--good);text-decoration-thickness:2px;text-underline-offset:7px}
+.w.on{background:var(--teal-tint);box-shadow:0 0 0 2px var(--teal-tint)}
+
+/* ───────────────────────── 홈 ───────────────────────── */
+.brandbar{flex:none;display:flex;align-items:center;min-height:56px;padding:0 8px 0 20px;padding-top:env(safe-area-inset-top);background:var(--teal);color:#fff}
+.brandbar h1{flex:1;font-family:var(--serif);font-size:20px;font-weight:600;letter-spacing:.01em}
+.brandbar .lang{font-size:13px;font-weight:600;padding:3px 10px;border-radius:12px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.45)}
+.brandbar .ib{color:#fff}
+.resume{background:var(--teal);color:#fff;padding:14px 20px 24px}
+.resume .crumb{font-size:13px;color:#BFE0E2}
+.resume h2{font-family:var(--serif);font-size:15px;font-weight:600;margin-top:2px;color:#DDF0F0}
+.resume .quote{font-family:var(--serif);font-size:25px;line-height:1.32;margin-top:14px;letter-spacing:-.005em}
+.resume svg.motif{display:block;width:100%;height:46px;margin:6px 0 2px;overflow:visible}
+.resume .meta{font-size:13px;color:#BFE0E2;margin-top:10px}
+.resume .btn{margin-top:14px;background:#fff;color:var(--teal-deep);box-shadow:none}
+.strip{display:flex;align-items:center;gap:12px;width:100%;padding:14px 16px;margin-top:20px;border-radius:16px;background:var(--me-tint);color:var(--teal-deep)}
+.strip .n{font-family:var(--serif);font-size:30px;line-height:1;color:var(--me);font-weight:600;min-width:22px;text-align:center}
+.strip b{display:block;font-size:15px}
+.strip span{font-size:13px;color:var(--ink-2)}
+.strip svg.i{margin-left:auto;color:var(--me)}
+.list{background:var(--paper);border-radius:16px;overflow:hidden}
+.list li+li{border-top:1px solid var(--line)}
+.rowb{display:flex;align-items:center;gap:12px;width:100%;padding:14px 12px 14px 16px;min-height:64px}
+.rowb:active{background:var(--mist)}
+.rowb .t{flex:1;min-width:0}
+.rowb .t b{display:block;font-size:15px;line-height:1.35}
+.rowb .t span:not(.tag){display:block;font-size:13px;color:var(--ink-3)}
+.rowb .t .tag{margin-top:4px}
+.rowb svg.i{color:var(--ink-3);width:20px;height:20px}
+
+/* ───────────────────────── 콘텐츠(교재) ───────────────────────── */
+.bookhead h2{font-size:21px;line-height:1.3;margin-top:8px}
+.bookhead p{color:var(--ink-2);font-size:14px}
+.notice{margin-top:16px;padding:14px 16px;border-radius:14px;background:var(--teal-tint);font-size:14px;color:var(--teal-deep)}
+.notice .btn{margin-top:12px}
+
+/* ───────────────────────── 세션(학습 화면) ───────────────────────── */
+.stepper{flex:none;display:grid;grid-template-columns:repeat(3,1fr);padding:10px 12px 9px;background:var(--paper);border-bottom:1px solid var(--line)}
+.stepper li{position:relative;display:grid;justify-items:center;gap:3px;font-size:12.5px;font-weight:600;color:var(--ink-3);text-align:center}
+.stepper li+li::before{content:"";position:absolute;top:11px;right:calc(50% + 17px);width:calc(100% - 34px);height:2px;background:var(--line)}
+.stepper i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12.5px;font-weight:700;box-shadow:inset 0 0 0 1.5px var(--line);background:var(--paper)}
+.stepper i svg.i{width:15px;height:15px;stroke-width:3}
+.stepper .now{color:var(--teal-deep)}
+.stepper .now i{background:var(--teal);color:#fff;box-shadow:none}
+.stepper .did i{background:var(--teal-tint);color:var(--teal);box-shadow:none}
+.stepper .did+li::before{background:var(--teal)}
+.snum{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-family:var(--serif);font-size:19px;background:var(--mist);color:var(--teal-deep)}
+.snum.did{background:var(--teal);color:#fff}
+.rowb .snum svg.i{color:inherit;stroke-width:2.8}
+.rowb .t .st{color:var(--ink-3)}
+.rowb .t .st b{display:inline;font-size:13px;color:var(--teal)}
+.quizcard{margin:12px 20px 0;padding:16px;border-radius:16px;background:var(--teal-tint);color:var(--teal-deep)}
+.quizcard b{display:block;font-size:15.5px}
+.quizcard p{font-size:13.5px;margin-top:2px}
+.quizcard .btn{margin-top:12px}
+.btn[disabled]{background:var(--mist);color:var(--ink-3);box-shadow:inset 0 0 0 1.5px var(--line);pointer-events:none}
+.aic{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 7px;border-radius:12px;font-size:12px;font-weight:700;background:var(--teal-deep);color:#fff;white-space:nowrap}
+@media (max-width:340px){.bar .aic{display:none}}
+.bar .aic{margin-right:10px}
+.aic svg.i{width:15px;height:15px;stroke-width:2.4}
+.tag.g{background:var(--good-tint);color:var(--good)}
+
+/* ───────────────────────── 확인 퀴즈 ───────────────────────── */
+.qbar{flex:none;display:flex;gap:4px;padding:10px 20px;background:var(--paper);border-bottom:1px solid var(--line)}
+.qbar i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.qbar i.on{background:var(--teal)}
+.quiz{padding:22px 20px 26px}
+.quiz h2{font-size:19px;line-height:1.4}
+.quiz .qsent{margin-top:12px;font-family:var(--serif);font-size:22px;line-height:1.5}
+.quiz .qsent u{text-decoration:none;display:inline-block;min-width:78px;text-align:center;border-bottom:2px solid var(--teal);color:var(--teal);line-height:1.2}
+.quiz .kind{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-bottom:10px;font-size:13px;font-weight:700;color:var(--ink-3)}
+.quiz .listen{margin-top:16px;align-items:center}
+.qipa{margin-top:10px;font-size:14px;color:var(--ink-2)}
+.qipa b{font-family:var(--serif);font-size:20px;font-weight:500;color:var(--ink);margin-left:4px}
+.qopts{display:grid;gap:10px;margin-top:20px}
+.qopt{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:11px 14px;border-radius:14px;background:var(--paper);box-shadow:inset 0 0 0 1.5px var(--line)}
+.qopt .n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;box-shadow:inset 0 0 0 1.5px #9DB0B2}
+.qopt .n svg.i{width:16px;height:16px;stroke-width:3}
+.qopt .o{flex:1;min-width:0;font-family:var(--serif);font-size:18px;line-height:1.4}
+.qopt .o small{font-size:14px;color:var(--ink-2);margin-left:6px}
+.qopt em{flex:none;font-style:normal;font-size:12.5px;font-weight:700}
+.qopt[aria-pressed="true"]{box-shadow:inset 0 0 0 2px var(--teal);background:var(--teal-tint)}
+.qopt[aria-pressed="true"] .n{background:var(--teal);color:#fff;box-shadow:none}
+.qopt.ok{background:var(--good-tint);box-shadow:inset 0 0 0 2px var(--good)} .qopt.ok .n{background:var(--good);color:#fff;box-shadow:none} .qopt.ok em{color:var(--good)}
+.qopt.no{background:var(--weak-tint);box-shadow:inset 0 0 0 2px var(--weak)} .qopt.no .n{background:var(--weak);color:#fff;box-shadow:none} .qopt.no em{color:var(--weak)}
+.qfb{margin-top:18px;padding:14px 16px;border-radius:14px;background:var(--weak-tint);font-size:14.5px}
+.qfb.good{background:var(--good-tint)}
+.qfb b{display:block;font-size:16px;color:var(--weak)}
+.qfb.good b{color:var(--good)}
+
+/* ───────────────────────── 세션 완료·모듈 리포트 ───────────────────────── */
+.donehead .aic{margin-bottom:10px}
+.sumlist li{display:flex;align-items:center;gap:8px;padding:12px 14px}
+.sumlist .en{flex:1;min-width:0;font-family:var(--serif);font-size:15.5px;line-height:1.4}
+.sumlist .chg{flex:none;display:inline-flex;align-items:center;gap:5px;color:var(--ink-3)}
+.sumlist .chg svg.i{width:14px;height:14px}
+.trend{padding:14px 16px}
+.trend .hd{display:flex;align-items:baseline;gap:8px;font-size:14px}
+.trend .hd b{font-size:14.5px} .trend .hd span{flex:1;min-width:0;font-family:var(--serif);color:var(--ink-2)}
+.trend .q{font-size:12.5px;color:var(--ink-3);margin-top:6px}
+.trend .rail{position:relative;height:36px;margin:12px 12px 0}
+.trend .rail::before{content:"";position:absolute;left:0;right:0;top:4px;height:6px;border-radius:3px;background:var(--mist)}
+.trend .rail i{position:absolute;top:4px;height:6px;background:#9CC3C6}
+.trend .rail u{position:absolute;top:0;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 3px var(--teal)}
+.trend .rail u.l{background:var(--teal)}
+.trend .rail s{position:absolute;top:18px;text-decoration:none;font-size:12.5px;font-weight:700;color:var(--ink-2);transform:translateX(-50%);white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.pagehead{padding:20px 20px 6px}
+.pagehead h2{font-family:var(--serif);font-size:26px;line-height:1.2;font-weight:600;color:var(--teal-deep)}
+.pagehead p{margin-top:8px;font-size:13.5px;color:var(--ink-2)}
+.pagehead .tag{margin-top:10px}
+.sents{padding:6px 12px 8px}
+.sents li{position:relative;border-radius:16px}
+.sents li.on{background:var(--paper);box-shadow:0 1px 0 var(--line),0 10px 24px -18px rgba(6,56,62,.5)}
+.srow{display:flex;align-items:flex-start;gap:10px;width:100%;padding:13px 10px 13px 12px}
+.srow .tx{flex:1;min-width:0}
+.srow .en{display:block;font-family:var(--serif);font-size:19px;line-height:1.42}
+.srow .ko{display:block;margin-top:3px;font-size:13.5px;color:var(--ink-3)}
+.sents li.playing .en{color:var(--teal)}
+.sacts{display:none;gap:8px;padding:0 12px 14px}
+.sents li.on .sacts{display:flex}
+.sacts .btn{flex:1;min-height:46px;font-size:15px;padding:0 12px}
+.pagenav{display:flex;gap:10px;padding:10px 20px 24px}
+.pagenav .btn{flex:1;min-height:46px;font-size:14.5px}
+.pagenav .btn[disabled]{opacity:.38;pointer-events:none}
+.dock{flex:none;display:flex;align-items:center;gap:8px;padding:10px 14px;padding-bottom:calc(10px + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line)}
+.dock .grow{flex:1}
+
+/* ───────────────────────── 발음 코치: 연습 ───────────────────────── */
+.practice{padding:28px 22px 20px}
+.sent{font-family:var(--serif);font-size:27px;line-height:1.5;letter-spacing:-.005em}
+.practice .ko{margin-top:10px;color:var(--ink-2);font-size:14.5px}
+.listen{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.last{margin-top:22px;padding-top:16px;border-top:1px solid var(--line);font-size:13.5px;color:var(--ink-2)}
+.last b{color:var(--ink)}
+.recpanel{flex:none;display:flex;flex-direction:column;align-items:center;gap:12px;padding:14px 20px calc(22px + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line)}
+.wave{width:100%;height:52px;color:var(--me)}
+.rec-hint{font-size:14px;color:var(--ink-2);text-align:center;min-height:21px}
+.rec-hint b{color:var(--me);font-variant-numeric:tabular-nums}
+.rec-err{font-size:14px;color:var(--weak);text-align:center;font-weight:600}
+.rec-btn{position:relative;width:76px;height:76px;border-radius:50%;background:var(--me);color:#fff;display:grid;place-items:center;box-shadow:0 8px 20px -6px rgba(122,59,209,.6)}
+.rec-btn svg.i{width:32px;height:32px}
+.rec-btn.on{background:var(--paper);color:var(--me);box-shadow:inset 0 0 0 3px var(--me)}
+.rec-btn.on::after{content:"";position:absolute;inset:-8px;border-radius:50%;border:2px solid var(--me);opacity:0;animation:ring 1.4s ease-out infinite}
+@keyframes ring{from{transform:scale(.86);opacity:.7}to{transform:scale(1.16);opacity:0}}
+.linkbtn{font-size:13.5px;font-weight:600;color:var(--teal);text-decoration:underline;text-underline-offset:3px;padding:6px;min-width:44px;min-height:44px;text-align:center}
+.analyzing{padding:36px 22px}
+.analyzing .sent{color:var(--ink-3)}
+.steps{margin-top:30px;display:grid;gap:14px}
+.steps li{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink-3)}
+.steps li i{width:22px;height:22px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--line);display:grid;place-items:center;color:#fff}
+.steps li i svg{width:14px;height:14px;stroke-width:3}
+.steps li.doing{color:var(--ink);font-weight:600}
+.steps li:not(.done) i svg{display:none}
+.steps li.doing i{box-shadow:none;border:2.5px solid var(--me-tint);border-top-color:var(--me);animation:spin .8s linear infinite}
+.steps li.done{color:var(--ink-2)}
+.steps li.done i{background:var(--good);box-shadow:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ───────────────────────── 발음 코치: 피드백 ───────────────────────── */
+.result{padding:22px 20px 26px}
+.scorehead{display:flex;align-items:flex-end;gap:16px}
+.scorehead .num{font-size:64px;line-height:.9;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.scorehead .num small{font-size:18px;font-weight:700;letter-spacing:0;margin-left:2px}
+.scorehead.good .num{color:var(--good)} .scorehead.fair .num{color:var(--fair)} .scorehead.weak .num{color:var(--weak)}
+.scorehead .verdict b{display:block;font-size:19px;line-height:1.25}
+.scorehead .verdict span{font-size:13.5px;color:var(--ink-2)}
+.scale{position:relative;margin-top:18px;height:34px}
+.scale .trk{position:absolute;left:0;right:0;top:0;height:8px;border-radius:4px;background:linear-gradient(to right,var(--weak-tint) 0 70%,var(--fair-tint) 70% 85%,var(--good-tint) 85% 100%)}
+.scale .mk{position:absolute;top:-4px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px var(--mist);transition:left .7s var(--ease)}
+.scale .tk{position:absolute;top:14px;font-size:11.5px;color:var(--ink-3);white-space:nowrap;transform:translateX(-50%)}
+.scale .tk.n{font-weight:700;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.scale .tick{position:absolute;top:0;width:1.5px;height:12px;margin-left:-.75px;background:var(--ink-3);opacity:.45}
+.banner{display:flex;align-items:center;gap:10px;margin-top:16px;padding:12px 14px;border-radius:14px;font-size:14px;background:var(--me-tint);color:var(--teal-deep)}
+.banner.good{background:var(--good-tint)}
+.banner p{flex:1}
+.banner .linkbtn{color:var(--me);flex:none}
+.rsec{margin-top:26px}
+.rsec h2{font-size:14px;font-weight:700;color:var(--ink-2);margin-bottom:10px}
+.marked{font-size:23px;line-height:1.95;background:var(--paper);border-radius:16px;padding:10px 16px 14px}
+.marked .w{cursor:pointer}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:12.5px;color:var(--ink-2)}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{display:inline-block;width:22px;height:8px}
+.key .k2{background:no-repeat center/22px 8px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 8'%3E%3Cpath d='M0 4q2.75-5 5.5 0t5.5 0 5.5 0 5.5 0' fill='none' stroke='%23D5344F' stroke-width='1.6'/%3E%3C/svg%3E")}
+.key .k1{border-bottom:3px dotted var(--fair-mark);height:5px}
+.key .k0{border-bottom:2px solid var(--good);height:5px}
+.chartcard{background:var(--paper);border-radius:16px;padding:12px 0 12px}
+.legend{display:flex;gap:16px;padding:0 16px 4px;font-size:12.5px;color:var(--ink-2)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:24px;height:0;border-top:2.5px solid var(--nat);border-radius:2px}
+.legend i.m{border-top:2.5px dashed var(--me)}
+.cscroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.cscroll::-webkit-scrollbar{display:none}
+.contour{display:block}
+.contour .grid{stroke:var(--line);stroke-width:1;stroke-dasharray:2 4}
+.contour .n{fill:none;stroke:var(--nat);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.contour .m{fill:none;stroke:var(--me);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:7 4}
+.contour .dn{fill:var(--nat);stroke:var(--paper);stroke-width:2}
+.contour .dm{fill:var(--me);stroke:var(--paper);stroke-width:2}
+.contour text{font-family:var(--serif);font-size:13px;fill:var(--ink-2);text-anchor:middle}
+.contour text.end{font-family:var(--sans);font-size:11.5px;font-weight:700;text-anchor:start;fill:var(--ink-2)}
+.contour .z1{fill:var(--fair-tint)} .contour .z2{fill:var(--weak-tint)}
+.contour .u1{stroke:var(--fair-mark);stroke-width:3;stroke-dasharray:1 5;stroke-linecap:round}
+.contour .u2{stroke:var(--weak-mark);stroke-width:2.5;stroke-linecap:round}
+.contour .hit{fill:transparent;cursor:pointer}
+.contour .ph{stroke:var(--ink);stroke-width:1.5;opacity:0;transition:transform .16s linear,opacity .2s}
+.contour .ph.show{opacity:.75}
+.chartnote{padding:2px 16px 0;font-size:12px;color:var(--ink-3)}
+.ab{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px 2px}
+.ab .pill{flex:1 1 auto;justify-content:center;padding:0 8px;font-size:13.5px;white-space:nowrap}
+.metrics{background:var(--paper);border-radius:16px;padding:6px 16px}
+.metric{display:grid;grid-template-columns:104px 1fr 34px;align-items:center;gap:10px;padding:10px 0;font-size:14px}
+.metric+.metric{border-top:1px solid var(--line)}
+.metric .mb{height:8px;border-radius:4px;background:var(--mist);overflow:hidden}
+.metric .mb i{display:block;height:100%;border-radius:4px;background:var(--teal);width:0;transition:width .8s var(--ease)}
+.metric b{text-align:right;font-variant-numeric:tabular-nums}
+.metric small{grid-column:1/-1;margin-top:-6px;font-size:12.5px;color:var(--ink-3)}
+.coachnote{padding:14px 16px;border-radius:16px;background:var(--teal-tint);color:var(--teal-deep);font-size:15px}
+.dock.two{flex-wrap:wrap}
+.dock.two .btn{flex:1 1 120px}            /* 아주 좁은 화면에서 두 버튼이 안 들어가면 두 줄로 */
+
+/* ───────────────────────── 시트·토스트 ───────────────────────── */
+.sheetwrap{position:absolute;inset:0;z-index:20;display:flex;align-items:flex-end}
+.scrim{position:absolute;inset:0;background:rgba(6,30,34,.5);opacity:0;transition:opacity .22s}
+.sheet{position:relative;width:100%;max-height:86%;overflow-y:auto;background:var(--paper);border-radius:24px 24px 0 0;padding:10px 20px calc(22px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .3s var(--ease);outline:none}
+.sheetwrap.open .scrim{opacity:1}
+.sheetwrap.open .sheet{transform:none}
+.sheet .grab{width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 12px}
+.sheet .x{position:absolute;top:10px;right:8px}
+.wsheet .word{font-family:var(--serif);font-size:38px;line-height:1.15;font-weight:600}
+.wsheet .ipa{font-family:var(--serif);font-size:18px;color:var(--ink-2);margin-top:2px}
+.wsheet .state{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:3px 10px;border-radius:8px;font-size:13px;font-weight:700}
+.state.s0{background:var(--good-tint);color:var(--good)} .state.s1{background:var(--fair-tint);color:var(--fair)} .state.s2{background:var(--weak-tint);color:var(--weak)}
+.segs2{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px}
+.seg{min-width:46px;padding:8px 10px 6px;border-radius:12px;text-align:center}
+.seg b{display:block;font-family:var(--serif);font-size:22px;font-weight:500;line-height:1.2}
+.seg span{display:block;font-size:11.5px;font-weight:700}
+.seg.s0{background:var(--good-tint);color:var(--good)} .seg.s1{background:var(--fair-tint);color:var(--fair)} .seg.s2{background:var(--weak-tint);color:var(--weak)}
+.wsheet dl{margin:18px 0 0}
+.wsheet dt{font-size:13px;font-weight:700;color:var(--ink-3);margin-top:14px}
+.wsheet dd{margin:3px 0 0;font-size:15px}
+.wsheet .listen{margin-top:20px}
+.info h2{font-size:19px;margin-bottom:4px}
+.info h3{font-size:13.5px;color:var(--ink-3);margin:18px 0 6px}
+.info p,.info li{font-size:14.5px;color:var(--ink)}
+.info ul{display:grid;gap:6px}
+.info li{padding-left:14px;position:relative}
+.info li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--teal)}
+.info .btn{margin-top:22px}
+.toast{position:absolute;left:16px;right:16px;top:calc(66px + env(safe-area-inset-top));z-index:30;display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:14px;background:var(--teal-deep);color:#fff;font-size:14px;box-shadow:0 12px 30px -10px rgba(6,30,34,.6);animation:toastin .25s var(--ease);pointer-events:none}
+.toast p{flex:1}
+.toast button{flex:none;font-weight:700;color:#BFA6F2;padding:4px;pointer-events:auto}
+@keyframes toastin{from{transform:translateY(-10px);opacity:0}}
+
+/* ───────────────────────── 복습 ───────────────────────── */
+.tophead{flex:none;padding:calc(18px + env(safe-area-inset-top)) 20px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
+.tophead h1{font-size:24px;line-height:1.25}
+.tophead h1 em{font-style:normal;color:var(--me)}
+.tophead p{margin-top:6px;font-size:13.5px;color:var(--ink-2)}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:14px 20px 4px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chips .pill{flex:none;font-size:13.5px}
+.chips .pill b{font-weight:700;color:var(--ink-3);margin-left:2px}
+.chips .pill[aria-pressed="true"] b{color:var(--teal)}
+.rv{padding:10px 20px 20px;display:grid;gap:10px}
+.rvi{display:block;width:100%;padding:14px 16px;border-radius:16px;background:var(--paper)}
+.rvi:active{transform:scale(.99)}
+.rvi .en{display:block;font-family:var(--serif);font-size:18px;line-height:1.75}
+.rvi .meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:8px;font-size:12.5px;color:var(--ink-3)}
+.rvi .meta .cat{color:var(--ink-2);font-weight:600}
+.empty{margin:44px 28px;text-align:center;color:var(--ink-2)}
+.empty b{display:block;font-size:17px;color:var(--ink);margin-bottom:6px}
+.empty .btn{margin-top:18px}
+details.grads{margin:6px 20px 24px}
+details.grads summary{list-style:none;display:flex;align-items:center;gap:6px;padding:10px 0;font-size:14px;font-weight:700;color:var(--ink-2);cursor:pointer}
+details.grads summary::-webkit-details-marker{display:none}
+details.grads summary svg{width:18px;height:18px;transition:transform .2s}
+details.grads[open] summary svg{transform:rotate(90deg)}
+details.grads li{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+details.grads li span.en{flex:1;font-family:var(--serif);font-size:16px;color:var(--ink-2)}
+.cta{flex:none;padding:10px 20px;background:var(--paper);border-top:1px solid var(--line)}
+.donehead{padding:34px 22px 8px}
+.donehead h2{font-size:27px;line-height:1.25;color:var(--teal-deep);font-weight:800;letter-spacing:-.01em}
+.donehead p{margin-top:8px;color:var(--ink-2)}
+.dl{padding:14px 20px;display:grid;gap:10px}
+.dl li{padding:14px 16px;border-radius:16px;background:var(--paper)}
+.dl .en{font-family:var(--serif);font-size:17px;line-height:1.45}
+.dl .chg{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13.5px;color:var(--ink-2)}
+.dl .chg svg{width:16px;height:16px;color:var(--ink-3)}
+.dl .chg .tag{margin-left:auto}
+.dl .chg .tag.g{background:var(--good-tint);color:var(--good)}
+
+/* ───────────────────────── 리포트 ───────────────────────── */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);background:var(--paper);border-radius:16px}
+.stats div{padding:14px 8px;text-align:center}
+.stats div+div{border-left:1px solid var(--line)}
+.stats b{display:block;font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}
+.stats span{font-size:12.5px;color:var(--ink-3)}
+.week{background:var(--paper);border-radius:16px;padding:16px 14px 10px}
+.week .cap{font-size:13.5px;color:var(--ink-2);padding:0 4px 10px}
+.week .cap b{color:var(--ink)}
+.bars{display:grid;grid-template-columns:repeat(7,1fr);align-items:end;height:112px;gap:2px;border-bottom:1px solid var(--line)}
+.bars button{position:relative;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.bars button i{display:block;width:22px;min-height:3px;border-radius:4px 4px 0 0;background:#9CCBD2}
+.bars button[aria-pressed="true"] i{background:var(--nat)}
+.bars button em{position:absolute;left:0;right:0;font-style:normal;font-size:12px;font-weight:700;color:var(--ink);text-align:center;display:none}
+.bars button[aria-pressed="true"] em{display:block}
+.days{display:grid;grid-template-columns:repeat(7,1fr);padding-top:6px;font-size:12px;color:var(--ink-3);text-align:center}
+.days b{color:var(--ink)}
+.sound{display:grid;grid-template-columns:54px 1fr;gap:4px 12px;align-items:center;padding:14px 16px}
+.sound .ic{grid-row:span 2;width:54px;height:54px;border-radius:14px;display:grid;place-items:center;background:var(--mist);font-family:var(--serif);font-size:19px;color:var(--teal-deep)}
+.sound b{font-size:15px}
+.sound b small{font-weight:600;font-size:12.5px;color:var(--ink-3);margin-left:6px}
+.sound p{font-size:13px;color:var(--ink-2)}
+.sound .dots{display:inline-flex;gap:3px;margin-right:6px;vertical-align:1px}
+.sound .dots i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.sound .dots i.x{background:var(--weak-mark)}
+.sound .go{grid-column:2;justify-self:start;margin:0 0 -8px -6px}
+
+/* AI로 만든 예시 지문 표시(콘텐츠와 도구 이름) */
+.resume .tag{margin-top:8px}
+.practice .tag{margin-top:12px}
+.info .btn+.btn{margin-top:10px}
+.analyzing .aic,.result>.aic{margin-bottom:14px}
+.rsec h2 .tag{margin-left:8px;vertical-align:1px}
+.dl .tag.ai{margin-top:6px}
+
+/* 아주 좁은 화면(접은 폴더블, 글자를 크게 키운 휴대폰): 버튼 여백을 줄여 글자가 꺾이지 않게 */
+@media (max-width:340px){
+  .btn{padding:0 12px}
+  .pill{padding:0 10px}
+  .dock{gap:6px;padding-left:10px;padding-right:10px}
+  .sacts .btn svg.i{display:none}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="guide">
+    <h1>녹음기를<br>AI 코치로</h1>
+    <p class="sub">HUFS Contents 영어 콘텐츠의 발음 연습을 ‘녹음하고 들어 보기’에서 ‘즉시 피드백 받고 다시 도전하기’로 바꾸는 UI/UX 프로토타입</p>
+    <ol>
+      <li>홈에서 ‘Session 1 시작하기’를 누릅니다.</li>
+      <li>문장을 눌러 원어민 발음을 듣고 ‘따라 말하기’로 녹음합니다.</li>
+      <li>AI 코치의 피드백에서 밑줄 친 단어를 눌러 고치고 다시 도전합니다.</li>
+      <li>확인 퀴즈 3문항을 풀면 세션이 끝납니다.</li>
+      <li>Session 2, 3까지 마치면 모듈 결과 리포트가 나옵니다.</li>
+      <li>70점 아래 문장은 복습 탭에 모이고, 85점을 넘기면 졸업합니다.</li>
+    </ol>
+    <p class="note">휴대폰에서 열면 전체 화면 앱으로 실행됩니다. 발음 점수와 억양 곡선은 시연용 예시 데이터이며, 자세한 내용은 홈 화면의 ⓘ에서 볼 수 있습니다.</p>
+  </aside>
+  <main class="app" id="app" aria-live="off"></main>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+/* ═════════════════════════ 1. 콘텐츠 데이터 ═════════════════════════
+   이 구역만 고치면 지문·점수 시나리오를 바꿀 수 있다.
+   src: 'hufs' = 기존 HUFS Contents 지문, 'ai' = 생성형 AI(Claude)로 만든 예시 지문 */
+
+const BOOKS = [
+  { id:'eow1',  level:'중급', title:'The Essence of Writing 1', sub:'Paragraphs with Infographics' },
+  { id:'eow2',  level:'중급', title:'The Essence of Writing 2', sub:'Genre-based Approach', module:true, pages:['p1','p2','p3'] },
+  { id:'gram1', level:'고급', title:'대학영어1 실용영문법', sub:'Practical English Grammar' },
+  { id:'gram2', level:'고급', title:'대학영어2 실용영문법', sub:'Practical English Grammar' },
+];
+
+/* 한 Module(Narration) = Session 3개. 세션마다 듣고 읽기 → 따라 말하기(AI 피드백) → 확인 퀴즈.
+   mins: 예상 학습시간(분). quiz: listen(듣고 고르기), choice(고르기), blank(빈칸), order(차례대로 누르기). a는 정답 번호 */
+const MODULE = { book:'eow2', name:'Narration' };
+const PAGES = {
+  p1:{ title:'What Is Narration?', src:'hufs', mins:12, goal:'서술이 무엇인지 읽고, 문장을 또렷하게 말해요', sents:['s1','s2','s3','s4','s5'], quiz:[
+    { type:'listen', q:'들려주는 단어를 고르세요', say:'vest', ipa:'/vest/', opts:['best','vest'], ipas:['/best/','/vest/'], a:1,
+      why:'/v/는 윗니를 아랫입술에 얹고 울려요. 두 입술이 붙으면 best가 돼요.' },
+    { type:'choice', q:'지문에 따르면 우리는 보통 사건을 어떻게 설명하나요?', opts:['In a time order','In order of importance','In alphabetical order'], a:0,
+      why:'“Normally, we illustrate an event in a time order …” 시간 순서로 설명한다고 했어요.' },
+    { type:'blank', q:'빈칸에 알맞은 말을 고르세요', en:'We tell our story by ___, texting, or journaling.', opts:['blog','blogging','to blog'], a:1,
+      why:'전치사 by 뒤에는 동명사(-ing)가 와요. texting, journaling과도 모양이 맞아요.' } ] },
+  p2:{ title:'Telling Events in Order', src:'ai', mins:10, goal:'일어난 순서대로 이야기하는 법을 익혀요', sents:['s6','s7','s8','s9'], quiz:[
+    { type:'listen', q:'들려주는 단어를 고르세요', say:'think', ipa:'/θɪŋk/', opts:['think','sink'], ipas:['/θɪŋk/','/sɪŋk/'], a:0,
+      why:'/θ/는 혀끝을 이 사이로 내밀고 바람을 보내요. 혀가 입 안에 머물면 sink가 돼요.' },
+    { type:'order', q:'일어난 순서대로 문장을 눌러 보세요', opts:['Then I ran all the way to school.','Finally, I got to class just in time.','First, I missed the bus.'], a:[2,0,1],
+      why:'First, Then, Finally 같은 말이 사건의 순서를 알려 줘요.' },
+    { type:'blank', q:'빈칸에 알맞은 말을 고르세요', en:'Words like before and after help your reader ___ the story.', opts:['follow','following','followed'], a:0,
+      why:'help + 사람 + 동사원형으로 써요.' } ] },
+  p3:{ title:'Adding Vivid Details', src:'ai', mins:10, goal:'장면이 그려지도록 세부 묘사를 더해요', sents:['s10','s11','s12','s13'], quiz:[
+    { type:'listen', q:'들려주는 단어를 고르세요', say:'feel', ipa:'/fiːl/', opts:['peel','feel'], ipas:['/piːl/','/fiːl/'], a:1,
+      why:'/f/는 윗니를 아랫입술에 얹고 바람만 내보내요. 두 입술이 붙었다 떨어지면 peel이 돼요.' },
+    { type:'choice', q:'추운 날씨를 가장 생생하게 묘사한 문장을 고르세요', opts:['It was a cold day.','The weather was bad.','The icy wind stung my cheeks.'], a:2,
+      why:'icy wind, stung my cheeks처럼 몸으로 느껴지는 말이 장면을 살려요.' },
+    { type:'choice', q:'지문에 따르면 어떤 세부 내용을 골라야 하나요?', opts:['Details that support the main point','As many details as possible','Details that are easy to spell'], a:0,
+      why:'“Choose only the details that support your main point.” 요점을 뒷받침하는 내용만 골라요.' } ] },
+};
+const PAGE_ORDER = ['p1','p2','p3'];
+const AI_TAG = 'AI 생성 예시 지문 · Claude';   // src:'ai' 지문이 보이는 곳마다 붙이는 표시(콘텐츠와 사용한 AI 도구)
+const AI_QUIZ_TAG = 'AI 생성 퀴즈 · Claude';    // 퀴즈 문항은 모두 AI로 만들었다
+
+const CATS = {
+  th:     { name:'th 소리',   ipa:'θ ð',  tip:'혀끝을 윗니와 아랫니 사이로 살짝 내밀고 바람을 흘려보내요. 혀가 입 안에만 머물면 /s/나 /d/로 들려요.' },
+  fv:     { name:'f/v 소리', ipa:'f v',  tip:'윗니를 아랫입술 안쪽에 가볍게 얹고 바람을 내보내요. 두 입술이 붙으면 /p/, /b/로 들려요.' },
+  rl:     { name:'r/l 소리', ipa:'r l',  tip:'/r/은 혀끝이 입천장 어디에도 닿지 않게 뒤로 말고, /l/은 혀끝을 윗잇몸에 꾹 붙였다 떼요.' },
+  stress: { name:'강세',       ipa:'ˈ',    tip:'강세 음절은 더 길고 높고 또렷하게, 나머지 음절은 힘을 빼고 짧게 지나가요.' },
+  cluster:{ name:'연속 자음',  ipa:'str',  tip:'자음 사이에 ‘으’를 넣지 않고 한 덩어리로 이어서 발음해요.' },
+  vowel:  { name:'모음',       ipa:'ɜː',   tip:'입 모양과 혀 위치를 원어민 소리에 맞추고, 소리의 길이까지 따라 해 봐요.' },
+};
+
+/* tries: 시도 횟수별 점수 시나리오. issues[].lv: 시도 횟수별 단어 상태(2 교정 필요, 1 아쉬움, 0 정확).
+   segs: [발음 기호 조각, 첫 시도 상태] */
+const SENT = {
+  s1:{ page:'p1', en:'Narrating is a writing strategy for representing action and events.',
+    ko:'서술은 행동과 사건을 나타내는 글쓰기 전략이다.', tries:[64,86,94],
+    issues:[
+      { w:'strategy', cat:'cluster', ipa:'/ˈstrætədʒi/', segs:[['str',2],['æ',0],['tə',0],['dʒi',1]], lv:[2,1,0],
+        heard:'‘스·트·래’처럼 자음 사이에 모음이 끼어 박자가 늘어났어요.' },
+      { w:'representing', cat:'stress', ipa:'/ˌreprɪˈzentɪŋ/', segs:[['ˌrep',0],['rɪ',0],['ˈzent',1],['ɪŋ',0]], lv:[1,0,0],
+        heard:'셋째 음절 -sent-의 강세가 약해서 단어가 평평하게 들렸어요.' },
+      { w:'events', cat:'fv', ipa:'/ɪˈvents/', segs:[['ɪ',0],['ˈv',2],['e',0],['nts',1]], lv:[2,1,0],
+        heard:'/v/가 /b/에 가깝게 들렸어요. 윗니로 아랫입술을 스치며 내는 소리예요.' },
+    ],
+    coach:['strategy의 /str/와 events의 /v/부터 고쳐 봐요. 밑줄 친 단어를 눌러 입 모양을 확인하고 다시 도전해 보세요.',
+           '훨씬 또렷해졌어요. strategy의 끝소리만 조금 더 분명하게 내면 돼요.',
+           '모든 단어가 정확하고, 억양도 원어민 곡선과 거의 겹쳐요.'] },
+  s2:{ page:'p1', en:'When we narrate, we tell a story about what took place.',
+    ko:'서술할 때 우리는 일어난 일에 대한 이야기를 들려준다.', tries:[88,95],
+    issues:[
+      { w:'narrate', cat:'rl', ipa:'/ˈnæreɪt/', segs:[['ˈnæ',0],['r',1],['eɪt',0]], lv:[1,0],
+        heard:'가운데 /r/에서 혀끝이 입천장에 닿아 /l/에 가깝게 들렸어요.' },
+    ],
+    coach:['전체적으로 또렷해요. narrate의 /r/만 혀를 말아서 한 번 더 해 보면 좋아요.','모든 단어가 정확해요.'] },
+  s3:{ page:'p1', en:'Normally, we illustrate an event in a time order with information about who was in the event, where, when, why, and how it happened.',
+    ko:'보통 우리는 누가 그 사건에 있었는지, 어디서·언제·왜·어떻게 일어났는지에 대한 정보와 함께 사건을 시간 순서로 설명한다.', tries:[59,74,88],
+    issues:[
+      { w:'normally', cat:'rl', ipa:'/ˈnɔːrməli/', segs:[['ˈnɔːr',1],['mə',0],['li',1]], lv:[1,1,0],
+        heard:'/r/과 /l/이 모두 약해서 단어가 평평하게 들렸어요.' },
+      { w:'illustrate', cat:'stress', ipa:'/ˈɪləstreɪt/', segs:[['ˈɪ',2],['lə',1],['streɪt',0]], lv:[2,1,0],
+        heard:'강세가 뒤 음절로 옮겨 갔어요. 첫 음절 I-를 가장 세게 읽어요.' },
+      { w:'information', cat:'fv', ipa:'/ˌɪnfərˈmeɪʃn/', segs:[['ˌɪn',0],['f',2],['ər',1],['ˈmeɪ',0],['ʃn',0]], lv:[2,1,0],
+        heard:'/f/가 /p/로 들렸어요. 두 입술을 붙이지 말고 윗니를 아랫입술에 얹어요.' },
+    ],
+    coach:['긴 문장을 한 호흡에 읽어서 쉼표에서 끊기지 않았어요. Normally, / in a time order / in the event, 뒤에서 잠깐씩 쉬어 보세요.',
+           '끊어 읽기가 좋아졌어요. illustrate의 첫 음절 강세와 information의 /f/만 더 다듬어 봐요.',
+           '긴 문장인데도 강세와 끊어 읽기가 안정적이에요.'] },
+  s4:{ page:'p1', en:'We use narration in our everyday life.',
+    ko:'우리는 일상생활에서 서술을 사용한다.', tries:[79,91],
+    issues:[
+      { w:'narration', cat:'stress', ipa:'/nəˈreɪʃn/', segs:[['nə',0],['ˈreɪ',1],['ʃn',0]], lv:[1,0],
+        heard:'둘째 음절 -ra-의 강세가 약했어요.' },
+      { w:'life', cat:'fv', ipa:'/laɪf/', segs:[['l',0],['aɪ',0],['f',1]], lv:[1,0],
+        heard:'끝소리 /f/가 거의 들리지 않았어요. 바람을 끝까지 내보내요.' },
+    ],
+    coach:['거의 다 왔어요. narration의 강세와 life의 끝소리만 살리면 85점을 넘길 수 있어요.','끝소리까지 또렷하게 들려요.'] },
+  s5:{ page:'p1', en:'We tell our story by blogging, texting, or journaling.',
+    ko:'우리는 블로그를 쓰거나, 문자를 보내거나, 일기를 쓰면서 우리의 이야기를 전한다.', tries:[67,83,92],
+    issues:[
+      { w:'blogging', cat:'rl', ipa:'/ˈblɑːɡɪŋ/', segs:[['ˈbl',1],['ɑː',0],['ɡɪŋ',0]], lv:[1,0,0],
+        heard:'/bl/의 /l/이 /r/처럼 들렸어요. 혀끝을 윗잇몸에 붙여요.' },
+      { w:'texting', cat:'cluster', ipa:'/ˈtekstɪŋ/', segs:[['ˈte',0],['kst',2],['ɪŋ',0]], lv:[1,1,0],
+        heard:'/kst/ 사이에 ‘으’가 들어가 박자가 늘어났어요.' },
+      { w:'journaling', cat:'vowel', ipa:'/ˈdʒɜːrnəlɪŋ/', segs:[['ˈdʒ',0],['ɜːr',2],['nə',0],['lɪŋ',1]], lv:[2,1,0],
+        heard:'첫 모음이 ‘저’에 가깝게 들렸어요. 혀를 뒤로 말아 /ɜːr/를 길게 내요.' },
+    ],
+    coach:['세 동사 모두 -ing 앞소리가 흐려졌어요. journaling의 첫 모음부터 고쳐 봐요.',
+           'journaling이 좋아졌어요. texting의 /kst/를 한 덩어리로 이으면 85점을 넘겨요.',
+           '세 동사가 모두 또렷해요.'] },
+  s6:{ page:'p2', en:'First, think about the three most important things that happened.',
+    ko:'먼저, 일어난 일 가운데 가장 중요한 세 가지를 생각해 보세요.', tries:[58,66,87,94],
+    issues:[
+      { w:'think', cat:'th', ipa:'/θɪŋk/', segs:[['θ',2],['ɪŋk',0]], lv:[2,1,0,0],
+        heard:'/θ/가 /s/로 들려서 sink처럼 들렸어요.' },
+      { w:'three', cat:'th', ipa:'/θriː/', segs:[['θ',2],['r',1],['iː',0]], lv:[2,2,1,0],
+        heard:'/θ/가 /s/로, 바로 이어지는 /r/이 /l/처럼 들렸어요.' },
+      { w:'things', cat:'th', ipa:'/θɪŋz/', segs:[['θ',2],['ɪŋz',0]], lv:[2,1,0,0],
+        heard:'/θ/가 /s/로 들려서 sings처럼 들렸어요.' },
+    ],
+    coach:['th로 시작하는 세 단어가 모두 /s/로 들렸어요. 혀끝을 이 사이로 내미는 것부터 연습해요.',
+           'think와 things는 나아졌어요. three는 /θ/ 다음에 바로 /r/이 와서 가장 어려운 단어예요.',
+           'th 소리가 안정됐어요.','th 소리가 원어민 발음과 거의 같아요.'] },
+  s7:{ page:'p2', en:'Then put them in the order they really happened.',
+    ko:'그다음 실제로 일어난 순서대로 늘어놓으세요.', tries:[72,89],
+    issues:[
+      { w:'then', cat:'th', ipa:'/ðen/', segs:[['ð',1],['en',0]], lv:[1,0], heard:'/ð/가 /d/에 가깝게 들렸어요.' },
+      { w:'them', cat:'th', ipa:'/ðem/', segs:[['ð',1],['em',0]], lv:[1,0], heard:'/ð/가 /d/에 가깝게 들렸어요.' },
+      { w:'really', cat:'rl', ipa:'/ˈriːəli/', segs:[['ˈr',1],['iːə',0],['li',1]], lv:[1,0],
+        heard:'/r/과 /l/이 비슷한 소리로 들렸어요.' },
+    ],
+    coach:['then과 them의 첫소리에서 혀끝을 이 사이에 살짝 물어 보세요.','/ð/와 /r/이 모두 또렷해요.'] },
+  s8:{ page:'p2', en:'Words like before, after, and finally help your reader follow the story.',
+    ko:'before, after, finally 같은 말은 독자가 이야기를 따라오도록 도와줍니다.', tries:[61,78,90],
+    issues:[
+      { w:'finally', cat:'fv', ipa:'/ˈfaɪnəli/', segs:[['ˈf',2],['aɪ',0],['nə',0],['li',0]], lv:[2,1,0],
+        heard:'/f/가 /p/로 들렸어요. 두 입술이 붙지 않게 해요.' },
+      { w:'reader', cat:'rl', ipa:'/ˈriːdər/', segs:[['ˈr',1],['iː',0],['dər',0]], lv:[1,0,0],
+        heard:'첫소리 /r/에서 혀끝이 입천장에 닿았어요.' },
+      { w:'follow', cat:'rl', ipa:'/ˈfɑːloʊ/', segs:[['ˈf',1],['ɑː',0],['l',2],['oʊ',0]], lv:[2,1,0],
+        heard:'/l/이 /r/처럼 들렸어요. 혀끝을 윗잇몸에 붙였다 떼요.' },
+    ],
+    coach:['finally와 follow의 첫소리 /f/를 윗니와 아랫입술로 내 보세요.',
+           '/f/가 좋아졌어요. follow의 /l/만 조금 더 분명하게 내요.','/f/와 /l/이 모두 정확해요.'] },
+  s9:{ page:'p2', en:'A clear order makes even a very long story easy to understand.',
+    ko:'순서가 분명하면 아주 긴 이야기도 이해하기 쉬워집니다.', tries:[88,95],
+    issues:[
+      { w:'very', cat:'fv', ipa:'/ˈveri/', segs:[['ˈv',1],['e',0],['ri',0]], lv:[1,0], heard:'/v/가 /b/에 가깝게 들렸어요.' },
+    ],
+    coach:['또렷해요. very의 /v/만 조금 더 길게 울려 보세요.','모든 단어가 정확해요.'] },
+  s10:{ page:'p3', en:'Vivid details let the reader see, hear, and feel the event.',
+    ko:'생생한 세부 묘사는 독자가 그 사건을 보고, 듣고, 느끼게 해 줍니다.', tries:[64,69,86,93],
+    issues:[
+      { w:'vivid', cat:'fv', ipa:'/ˈvɪvɪd/', segs:[['ˈv',2],['ɪ',0],['v',2],['ɪd',0]], lv:[2,2,1,0],
+        heard:'두 번 나오는 /v/가 모두 /b/로 들렸어요.' },
+      { w:'reader', cat:'rl', ipa:'/ˈriːdər/', segs:[['ˈr',1],['iː',0],['dər',0]], lv:[1,0,0,0],
+        heard:'첫소리 /r/에서 혀끝이 입천장에 닿았어요.' },
+      { w:'feel', cat:'fv', ipa:'/fiːl/', segs:[['f',1],['iː',0],['l',1]], lv:[1,1,0,0],
+        heard:'/f/가 약하고 끝의 /l/이 잘 들리지 않았어요.' },
+    ],
+    coach:['vivid에 /v/가 두 번 나와요. 윗니를 아랫입술에 얹은 채 두 번 다 울려 보세요.',
+           'reader는 좋아졌어요. vivid의 /v/는 아직 /b/에 가까워요.',
+           '/v/가 또렷해졌어요.','원어민 발음과 거의 같아요.'] },
+  s11:{ page:'p3', en:'Describe the place, the weather, and the people who were there.',
+    ko:'장소와 날씨, 그리고 그곳에 있던 사람들을 묘사하세요.', tries:[81,92],
+    issues:[
+      { w:'weather', cat:'th', ipa:'/ˈweðər/', segs:[['ˈwe',0],['ð',1],['ər',0]], lv:[1,0], heard:'가운데 /ð/가 /d/로 들렸어요.' },
+    ],
+    coach:['거의 다 왔어요. weather의 /ð/만 혀끝을 이 사이에 두고 내 보세요.','모든 단어가 정확해요.'] },
+  s12:{ page:'p3', en:'Short pieces of dialogue can make a story feel real.',
+    ko:'짧은 대화를 넣으면 이야기가 실감 나게 느껴집니다.', tries:[62,78,90,95],
+    issues:[
+      { w:'dialogue', cat:'stress', ipa:'/ˈdaɪəlɔːɡ/', segs:[['ˈdaɪ',1],['ə',0],['lɔːɡ',0]], lv:[1,1,0,0], heard:'첫 음절 강세가 약했어요.' },
+      { w:'feel', cat:'fv', ipa:'/fiːl/', segs:[['f',1],['iː',0],['l',0]], lv:[1,0,0,0], heard:'/f/가 /p/에 가깝게 들렸어요.' },
+      { w:'real', cat:'rl', ipa:'/ˈriːəl/', segs:[['ˈr',2],['iːə',0],['l',2]], lv:[2,1,0,0], heard:'/r/과 /l/이 서로 바뀐 것처럼 들렸어요.' },
+    ],
+    coach:['real은 /r/로 시작해 /l/로 끝나요. 혀끝을 말았다가 윗잇몸에 붙이는 순서를 천천히 해 보세요.',
+           'real이 나아졌어요.','/r/과 /l/이 분명하게 구분돼요.','원어민 발음과 거의 같아요.'] },
+  s13:{ page:'p3', en:'Choose only the details that support your main point.',
+    ko:'요점을 뒷받침하는 세부 내용만 고르세요.', tries:[76,90],
+    issues:[
+      { w:'details', cat:'rl', ipa:'/ˈdiːteɪlz/', segs:[['ˈdiː',0],['teɪ',0],['lz',1]], lv:[1,0], heard:'끝의 /lz/가 흐려졌어요.' },
+      { w:'support', cat:'stress', ipa:'/səˈpɔːrt/', segs:[['sə',0],['ˈpɔːrt',1]], lv:[1,0],
+        heard:'첫 음절에 강세가 실렸어요. 둘째 음절 -port를 세게 읽어요.' },
+    ],
+    coach:['support는 뒤 음절에 강세가 와요. sup-PORT로 읽어 보세요.','강세 위치가 정확해요.'] },
+};
+
+const FUNC = new Set('a an the is are was were we our you your it they them then that this who what when where why how for and or but in on of to by with about as at be can let'.split(' '));
+const LV_NAME = ['정확해요','아쉬워요','교정이 필요해요'];
+const PASS = 85, FAIL = 70;   // 85점 이상 졸업, 70점 미만 자동 복습
+
+/* ═════════════════════════ 2. 도우미 ═════════════════════════ */
+const app = document.getElementById('app');
+const $ = (s, el = app) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hash32 = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const rnd = seed => (hash32(String(seed)) % 1000) / 1000;
+const band = sc => sc >= PASS ? 'good' : sc >= FAIL ? 'fair' : 'weak';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const aiTag = sid => PAGES[SENT[sid].page].src === 'ai' ? `<span class="tag ai">${AI_TAG}</span>` : '';
+
+const PATHS = {
+  back:'<path d="M15 5l-7 7 7 7"/>', chev:'<path d="M9 5l7 7-7 7"/>', close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  play:'<path d="M8 5.5v13l11-6.5z" fill="currentColor" stroke="none"/>',
+  stop:'<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" stroke="none"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/>',
+  home:'<path d="M4 11l8-7 8 7v8.5a.5.5 0 01-.5.5H15v-6H9v6H4.5a.5.5 0 01-.5-.5z"/>',
+  review:'<path d="M4 12a8 8 0 0113.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 01-13.7 5.6L4 15.5M4 20v-4.5h4.5"/>',
+  report:'<path d="M5 20v-8M12 20V5M19 20v-5" stroke-width="2.6"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.4v.4"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  mark:'<path d="M7 4h10v16l-5-4-5 4z"/>',
+  swap:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
+  ai:'<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"/>',
+  arrow:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+};
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
+const aic = (label = 'AI 코치') => `<span class="aic">${ico('ai')}${label}</span>`;   // AI가 일하는 곳의 공통 표시
+
+function tokens(sid) {
+  const s = SENT[sid];
+  if (s._tok) return s._tok;
+  const used = new Set();
+  s._tok = s.en.split(' ').map((t, i) => {
+    const key = t.toLowerCase().replace(/[^a-z']/g, '');
+    let issue = null;
+    const k = s.issues.findIndex((x, n) => x.w === key && !used.has(n));
+    if (k >= 0) { used.add(k); issue = s.issues[k]; }
+    return { i, t, key, issue };
+  });
+  return s._tok;
+}
+const lvAt = (issue, a) => issue ? issue.lv[clamp(a, 0, issue.lv.length - 1)] : 0;
+const scoreAt = (sid, a) => SENT[sid].tries[clamp(a, 0, SENT[sid].tries.length - 1)];
+const estDur = (text, rate = 1) => text.split(' ').reduce((ms, w) =>
+  ms + (140 + w.replace(/[^A-Za-z]/g, '').length * 48 + (/[,;:]$/.test(w) ? 180 : 0)) / rate, 0);
+
+/* ═════════════════════════ 3. 상태(기기에 저장) ═════════════════════════ */
+const KEY = 'hufs-pron-coach-proto-v2';
+const dayKey = off => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+function seed() {            // 처음 열었을 때: 아무것도 하지 않은 상태. Session 1부터 시작한다
+  return { v:2, hist:{}, review:[], grad:[], days:{}, quiz:{}, heard:{}, lastPage:'p1', rate:1, showKo:true, bm:{}, said:{} };
+}
+function sample() {          // ‘예시 기록 불러오기’: 며칠 써 본 학습자의 기록
+  const days = {};
+  [2, 0, 3, 1, 3, 2].forEach((c, i) => { days[dayKey(i - 6)] = c; });
+  return { ...seed(), hist:{ s6:[58,66], s7:[72], s8:[61], s9:[88], s10:[64,69], s11:[81], s12:[62,78,90] },
+    review:['s6','s8','s10'], grad:['s12'], days, heard:{ p2:1, p3:1 } };
+}
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
+if (!S || S.v !== 2) S = seed();
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* 저장 없이도 동작 */ } };
+const hist = sid => S.hist[sid] || [];
+const lastTry = sid => hist(sid).length - 1;
+
+/* 세션 진행: 확인 퀴즈까지 풀면 완료 */
+const sno = pid => PAGE_ORDER.indexOf(pid) + 1;
+const practiced = pid => PAGES[pid].sents.filter(id => hist(id).length);
+const quizOf = pid => S.quiz[pid] || null;                    // 문항별 정답 여부 [true, false, …]
+const right = pid => (quizOf(pid) || []).filter(Boolean).length;
+const started = pid => !!(quizOf(pid) || S.heard[pid] || practiced(pid).length);
+const allDone = () => PAGE_ORDER.every(quizOf);
+const mean = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;
+const avgFirst = ids => mean(ids.filter(id => hist(id).length).map(id => hist(id)[0]));
+const avgLast = ids => mean(ids.filter(id => hist(id).length).map(id => hist(id).slice(-1)[0]));
+function nextSession() { return !quizOf(S.lastPage) ? S.lastPage : PAGE_ORDER.find(p => !quizOf(p)); }
+function nextUp() {                 // 지금 할 일 하나: 홈·세션 완료·리포트의 큰 버튼이 모두 이것을 쓴다
+  const pid = nextSession();
+  if (!pid) return { pid:null, label:'모듈 결과 리포트 보기', to:'#/mreport' };
+  if (practiced(pid).length === PAGES[pid].sents.length) return { pid, label:'확인 퀴즈 풀기', to:`#/quiz/${pid}` };
+  return { pid, label:started(pid) ? '이어서 학습하기' : `Session ${sno(pid)} 시작하기`, to:`#/page/${pid}` };
+}
+function weakSounds(ids) {          // 아직 불안정한 소리를 많은 순서로
+  return Object.keys(CATS).map(c => {
+    const all = ids.flatMap(id => SENT[id].issues.filter(x => x.cat === c).map(x => ({ w:x.w, L:lvAt(x, lastTry(id)) })));
+    const bad = all.filter(x => x.L > 0);
+    const worst = ids.filter(id => catsOf(id).includes(c)).sort((a, b) => hist(a).slice(-1)[0] - hist(b).slice(-1)[0])[0];
+    return { c, total:all.length, bad:bad.length, words:[...new Set(bad.map(x => x.w))].slice(0, 4), rv:S.review.some(id => catsOf(id).includes(c)), worst };
+  }).filter(x => x.bad).sort((a, b) => b.bad - a.bad || b.total - a.total).slice(0, 3);
+}
+const fixedWords = ids => [...new Set(ids.filter(id => hist(id).length > 1).flatMap(id =>
+  SENT[id].issues.filter(x => lvAt(x, 0) > 0 && lvAt(x, lastTry(id)) === 0).map(x => x.w)))];
+function coachSummary(ids) {        // AI 코치 총평(시연용: 기록에 맞는 문구를 골라 조합)
+  const did = ids.filter(id => hist(id).length), f = avgFirst(did), l = avgLast(did), w = weakSounds(did)[0];
+  if (!did.length) return '아직 따라 말한 문장이 없어요. 한 문장만 녹음해도 어떤 소리를 고치면 좋을지 알려 드려요.';
+  return (l > f ? `다시 도전하면서 평균이 ${f}점에서 ${l}점으로 올랐어요. ` : `지금 평균은 ${l}점이에요. 같은 문장에 한 번 더 도전하면 달라지는 게 보여요. `)
+    + (w ? `다음에는 ${CATS[w.c].name}(${w.words.slice(0, 2).join(', ')})부터 연습해 보세요.` : '불안정한 소리도 남아 있지 않아요.');
+}
+
+function record(sid, score) {          // 점수 기록 + 복습 규칙 적용 → 무슨 일이 일어났는지 돌려준다
+  (S.hist[sid] = S.hist[sid] || []).push(score);
+  const t = dayKey(0); S.days[t] = (S.days[t] || 0) + 1;
+  let ev = null;
+  const inRv = S.review.includes(sid);
+  if (inRv && score >= PASS) { S.review = S.review.filter(x => x !== sid); if (!S.grad.includes(sid)) S.grad.unshift(sid); ev = 'graduated'; }
+  else if (inRv) ev = 'kept';
+  else if (score < FAIL) { S.review.push(sid); S.grad = S.grad.filter(x => x !== sid); ev = 'added'; }
+  save();
+  return ev;
+}
+const catsOf = sid => { const a = Math.max(0, lastTry(sid)); return [...new Set(SENT[sid].issues.filter(x => lvAt(x, a) > 0).map(x => x.cat))]; };
+
+/* ═════════════════════════ 4. 소리: 원어민 음성(기기 TTS)과 녹음 ═════════════════════════ */
+const Voice = {
+  job:null, cut:0,
+  stop() {
+    const j = this.job; this.job = null; if (j) j.end(true);
+    try { if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); this.cut = performance.now(); } } catch (e) {}
+  },
+  speak(text, { rate = 1, onword, onend } = {}) {
+    this.stop();
+    const words = text.split(' ');
+    const offs = []; let o = 0; words.forEach(w => { offs.push(o); o += w.length + 1; });
+    const durs = words.map(w => estDur(w, rate));
+    const total = durs.reduce((a, b) => a + b, 0);
+    const timers = [];
+    let boundary = false, started = false, finished = false;
+    const end = stopped => { if (finished) return; finished = true; timers.forEach(clearTimeout); if (this.job === job) this.job = null; onend && onend(!!stopped); };
+    const job = { end };
+    this.job = job;
+    const timeline = () => {                 // 단어 경계 이벤트가 없는 기기용 예상 시간표
+      if (started) return; started = true;
+      let t = 0;
+      words.forEach((w, i) => { timers.push(setTimeout(() => { if (!boundary && !finished) onword && onword(i); }, t)); t += durs[i]; });
+      timers.push(setTimeout(() => end(false), total * (silent ? 1 : 1.7) + (silent ? 120 : 1500)));
+    };
+    let silent = false;
+    let u = null;
+    try {
+      if (!('speechSynthesis' in window)) throw 0;
+      u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = rate;
+      const vs = speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang));
+      const v = vs.find(v => /en[-_]US/i.test(v.lang) && /Google|Samantha|Natural|Aria|Jenny/i.test(v.name)) || vs.find(v => /en[-_]US/i.test(v.lang)) || vs[0];
+      if (v) u.voice = v;
+      u.onstart = timeline;
+      u.onboundary = e => { if (finished || (e.name && e.name !== 'word')) return; boundary = true; let i = 0; while (i + 1 < offs.length && offs[i + 1] <= e.charIndex) i++; onword && onword(i); };
+      u.onend = () => end(false);
+      u.onerror = () => { if (finished || started) return; silent = true; timeline(); };
+      if (this.cut && performance.now() - this.cut < 120) timers.push(setTimeout(() => { if (!finished) speechSynthesis.speak(u); }, 90));
+      else speechSynthesis.speak(u);
+      timers.push(setTimeout(() => { if (!started && !finished) { silent = true; noVoice(); timeline(); } }, 2500));
+    } catch (e) { silent = true; noVoice(); timeline(); }
+  },
+};
+let voiceless = false;
+function noVoice() { voiceless = true; showIpa(); if (S.said.voice) return; S.said.voice = 1; toast('이 기기에는 영어 음성이 없어서 소리 없이 화면으로만 보여 줘요.'); }
+
+const Rec = {
+  stream:null, ctx:null, an:null, mr:null, chunks:[], real:false, t0:0, peak:0, url:null, dur:0, on:false,
+  async open() {                       // 마이크를 연다. 실패하면 false(시연 모드)
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC(); this.an = this.ctx.createAnalyser(); this.an.fftSize = 512;
+      this.ctx.createMediaStreamSource(this.stream).connect(this.an);
+      this.buf = new Uint8Array(this.an.fftSize);
+      this.chunks = [];
+      if (window.MediaRecorder) { this.mr = new MediaRecorder(this.stream); this.mr.ondataavailable = e => { if (e.data.size) this.chunks.push(e.data); }; this.mr.start(); }
+      return true;
+    } catch (e) { this.close(); return false; }
+  },
+  begin(real) { this.real = real; this.t0 = performance.now(); this.peak = 0; this.on = true; if (this.url) { URL.revokeObjectURL(this.url); this.url = null; } },
+  level() {                            // 0~1 음량. 시연 모드에서는 말소리처럼 보이는 가짜 포락선
+    const t = (performance.now() - this.t0) / 1000;
+    if (!this.real) return clamp(0.18 + 0.62 * Math.abs(Math.sin(t * 5.3) * Math.sin(t * 1.9 + 1)) + (Math.random() - .5) * .16, .05, 1);
+    this.an.getByteTimeDomainData(this.buf);
+    let sum = 0; for (let i = 0; i < this.buf.length; i++) { const v = (this.buf[i] - 128) / 128; sum += v * v; }
+    const rms = Math.sqrt(sum / this.buf.length); this.peak = Math.max(this.peak, rms);
+    return clamp(rms * 4.2, .04, 1);
+  },
+  finish() {                           // 녹음을 끝내고 {dur, real, peak, url}을 돌려준다
+    return new Promise(res => {
+      this.on = false; this.dur = (performance.now() - this.t0) / 1000;
+      const out = () => res({ dur:this.dur, real:this.real, peak:this.peak, url:this.url });
+      if (this.real && this.mr && this.mr.state !== 'inactive') {
+        this.mr.onstop = () => { try { this.url = URL.createObjectURL(new Blob(this.chunks, { type:this.mr.mimeType || 'audio/webm' })); } catch (e) {} this.close(); out(); };
+        this.mr.stop();
+      } else { this.close(); out(); }
+    });
+  },
+  close() {
+    this.on = false;
+    try { this.stream && this.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { this.ctx && this.ctx.close(); } catch (e) {}
+    this.stream = this.ctx = this.an = this.mr = null;
+  },
+};
+
+let mineAudio = null, mineRaf = 0, seqTimer = 0;
+function stopMine() { cancelAnimationFrame(mineRaf); clearTimeout(seqTimer); if (mineAudio) { try { mineAudio.pause(); } catch (e) {} mineAudio = null; } }
+function playMine(rec, onprog, onend) {         // 내 녹음 재생(없으면 소리 없이 진행 표시만)
+  stopMine();
+  const dur = Math.max(rec.dur, .8) * 1000, t0 = performance.now();
+  let done = false;
+  const fin = () => { if (done) return; done = true; stopMine(); onend && onend(); };
+  if (rec.url) { mineAudio = new Audio(rec.url); mineAudio.onended = fin; mineAudio.play().catch(() => {}); }
+  else if (!S.said.mine) { S.said.mine = 1; toast('마이크 없이 시연 중이라 내 발음은 소리 없이 표시만 돼요.'); }
+  const tick = () => { const f = (performance.now() - t0) / dur; onprog && onprog(clamp(f, 0, 1)); if (f >= 1) { if (!rec.url || f > 1.25) fin(); else mineRaf = requestAnimationFrame(tick); } else mineRaf = requestAnimationFrame(tick); };
+  mineRaf = requestAnimationFrame(tick);
+}
+function quiet() { Voice.stop(); stopMine(); }
+
+/* ═════════════════════════ 5. 라우터 ═════════════════════════ */
+const DEPTH = { home:0, review:0, report:0, book:1, done:1, mreport:1, page:2, coach:3, quiz:4, sdone:5 };
+let hIdx = (history.state && history.state.i) || 0, cur = null, curDepth = 0, shown = null;
+function route() {
+  const raw = (location.hash || '#/home').replace(/^#\/?/, '');
+  const [path, qs = ''] = raw.split('?');
+  const [name, id] = path.split('/');
+  const q = Object.fromEntries(new URLSearchParams(qs));
+  const ok = has(DEPTH, name) && (!['page', 'quiz', 'sdone'].includes(name) || has(PAGES, id || '')) && (name !== 'coach' || has(SENT, id || '')) && (name !== 'book' || BOOKS.some(b => b.id === id));
+  return ok ? { name, id, q, depth:(name === 'coach' && q.q === 'review') ? 1 : DEPTH[name] } : { name:'home', q:{}, depth:0 };
+}
+function nav(hash, replace) {        // 기록에 ‘어디서 왔는지(from)’를 남긴다. 바꿔 가기(replace)는 원래 from을 이어받는다
+  try {
+    const from = replace ? (history.state || {}).from : location.hash;
+    if (replace) history.replaceState({ i:hIdx, from }, '', hash); else history.pushState({ i:++hIdx, from }, '', hash);
+    render();
+  } catch (e) { if (replace) location.replace(hash); else location.hash = hash; }
+}
+addEventListener('popstate', e => { hIdx = (e.state && e.state.i) || 0; render(); });
+addEventListener('hashchange', () => render());
+function goBack(parent) { if (hIdx > 0) history.back(); else nav(parent, true); }      // 뒤로 화살표: 바로 앞 화면으로
+function goTo(parent) {              // ‘복습 목록으로’처럼 갈 곳을 말하는 버튼: 바로 앞 화면이 그곳일 때만 뒤로, 아니면 그곳으로
+  const from = ((history.state || {}).from || '').split('?')[0];
+  if (hIdx > 0 && from === parent) history.back(); else nav(parent, true);
+}
+
+function goUp(parents) {             // 세션 화면들의 뒤로: 바로 앞이 홈·교재면 그리로, 다른 세션이나 결과 화면이면 홈으로
+  const from = ((history.state || {}).from || '').split('?')[0];
+  if (hIdx > 0 && parents.includes(from)) history.back(); else nav(parents[0], true);
+}
+
+function render(force) {
+  if (!force && shown === location.hash && cur) return;
+  shown = location.hash;
+  quiet(); cancelRec(); closeSheet(true); C = null; QZ = null;
+  const r = route();
+  const el = document.createElement('section');
+  el.className = 'view'; el.dataset.view = r.name;
+  el.innerHTML = VIEW[r.name](r);
+  const old = cur;
+  if (old) {
+    const dir = r.depth > curDepth ? 'push' : r.depth < curDepth ? 'pop' : 'fade';
+    if (dir === 'fade' || reduced) { old.remove(); el.classList.add('in-fade'); }
+    else { old.classList.add('out-' + dir); el.classList.add('in-' + dir); setTimeout(() => old.remove(), 320); }
+  }
+  app.appendChild(el);
+  cur = el; curDepth = r.depth;
+  if (AFTER[r.name]) AFTER[r.name](el, r);
+}
+
+/* ═════════════════════════ 6. 화면 ═════════════════════════ */
+const VIEW = {}, AFTER = {};
+const tabs = on => `<nav class="tabs" aria-label="주 메뉴">
+  ${[['home','홈','#/home'],['review','복습','#/review'],['report','리포트','#/report']].map(([k, label, to]) =>
+    `<button class="tab" data-act="tab" data-to="${to}" ${on === k ? 'aria-current="page"' : ''}>${ico(k)}<span>${label}</span>${k === 'review' && S.review.length ? `<span class="cnt" aria-label="복습할 문장 ${S.review.length}개">${S.review.length}</span>` : ''}</button>`).join('')}
+</nav>`;
+const marked = (sid, a, cls = '') => tokens(sid).map(w => `<span class="w ${cls}" data-lv="${lvAt(w.issue, a)}">${esc(w.t)}</span>`).join(' ');
+
+/* ── 홈 ── */
+function sessionRows() {
+  return PAGE_ORDER.map(pid => {
+    const p = PAGES[pid], n = practiced(pid).length, q = quizOf(pid), avg = avgLast(p.sents);
+    return `<li><button class="rowb" data-act="go" data-to="#/page/${pid}">
+      <span class="snum ${q ? 'did' : ''}" aria-hidden="true">${q ? ico('check') : sno(pid)}</span>
+      <span class="t"><b>Session ${sno(pid)}. <span lang="en" style="display:inline;font:inherit;color:inherit">${esc(p.title)}</span></b>
+        <span class="st">약 ${p.mins}분 · ${q ? `<b>완료</b> · 퀴즈 ${right(pid)}/${q.length}` : started(pid) ? `<b>학습 중</b> · ${n}/${p.sents.length}문장` : `${p.sents.length}문장, 퀴즈 ${p.quiz.length}개`}</span>
+        ${p.src === 'ai' ? `<span class="tag ai">${AI_TAG}</span>` : ''}</span>
+      ${avg != null ? `<span class="sc ${band(avg)}" aria-label="평균 ${avg}점">${avg}</span>` : ''}${ico('chev')}</button></li>`; }).join('');
+}
+const totalMins = PAGE_ORDER.reduce((a, p) => a + PAGES[p].mins, 0);
+VIEW.home = () => {
+  const up = nextUp(), pid = up.pid, p = pid && PAGES[pid];
+  let card;
+  if (p) {
+    const next = p.sents.find(id => !hist(id).length) || p.sents[0], doneN = practiced(pid).length;
+    const c = contour(next, 3), W = c.width, H = 46;
+    const line = smooth(c.pts.map(pt => [pt.x, 6 + (1 - pt.nat) * (H - 12)]));
+    card = `<p class="crumb">The Essence of Writing 2 › ${MODULE.name}</p>
+      <h2>Session ${sno(pid)}. <span lang="en">${esc(p.title)}</span></h2>${p.src === 'ai' ? `<span class="tag ai">${AI_TAG}</span>` : ''}
+      <p class="quote" lang="en">${esc(SENT[next].en)}</p>
+      <svg class="motif" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path d="${line}" fill="none" stroke="#7FD2DA" stroke-width="2.5" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
+      <p class="meta">약 ${p.mins}분 · 문장 ${p.sents.length}개 가운데 ${doneN}개 연습</p>`;
+  } else card = `<p class="crumb">The Essence of Writing 2 › ${MODULE.name}</p>
+      <p class="quote" style="font-family:var(--sans);font-weight:800">${MODULE.name} 모듈을 마쳤어요</p>
+      <p class="meta">세 세션의 점수 변화와 더 연습할 소리를 리포트에 정리했어요.</p>`;
+  const rvCats = [...new Set(S.review.flatMap(catsOf))].slice(0, 2).map(k => CATS[k].name).join(', ');
+  return `
+  <header class="brandbar"><h1>HUFS Contents</h1><span class="lang">English</span>
+    <button class="ib" data-act="info" aria-label="프로토타입 안내">${ico('info')}</button></header>
+  <div class="scroll">
+    <section class="resume" aria-label="지금 할 학습">${card}
+      <button class="btn block" data-act="go" data-to="${up.to}">${up.label}</button>
+    </section>
+    <div class="pad" style="padding-top:0">
+      ${S.review.length ? `<button class="strip" data-act="tab" data-to="#/review"><span class="n">${S.review.length}</span><span><b>다시 연습할 문장</b><span>${rvCats ? esc(rvCats) + '에서 자주 틀렸어요' : '복습 목록 보기'}</span></span>${ico('chev')}</button>` : ''}
+      <h3 class="sec-h">Module: ${MODULE.name} (세션 ${PAGE_ORDER.length}개, 약 ${totalMins}분)</h3>
+      <ul class="list sessions">${sessionRows()}</ul>
+      <h3 class="sec-h">영어 콘텐츠</h3>
+      <ul class="list books">${BOOKS.map(b =>
+        `<li><button class="rowb" data-act="go" data-to="#/book/${b.id}"><span class="lvl">${b.level}</span>
+          <span class="t"><b>${esc(b.title)}</b><span>${esc(b.sub)}</span>${b.module ? `<span>${MODULE.name} 모듈, 세션 ${PAGE_ORDER.length}개 가운데 ${PAGE_ORDER.filter(quizOf).length}개 완료</span>` : ''}</span>${ico('chev')}</button></li>`).join('')}</ul>
+    </div>
+  </div>${tabs('home')}`;
+};
+
+/* ── 콘텐츠(교재) ── */
+VIEW.book = r => {
+  const b = BOOKS.find(x => x.id === r.id);
+  const body = b.module ? `
+    <h3 class="sec-h">Module: ${MODULE.name} (세션 ${PAGE_ORDER.length}개, 약 ${totalMins}분)</h3>
+    <ul class="list sessions">${sessionRows()}</ul>
+    <button class="btn block" style="margin-top:14px" data-act="go" data-to="#/mreport">모듈 결과 리포트</button>
+    <p class="notice">이 프로토타입은 Narration 모듈 하나로 시연합니다. 세션마다 듣고 읽기, 따라 말하기, 확인 퀴즈 순서로 진행합니다. 원하는 세션부터 열어도 됩니다.</p>` : `
+    <div class="notice">이 프로토타입은 The Essence of Writing 2의 Narration 모듈로 시연합니다. 같은 학습 흐름이 모든 영어 콘텐츠에 똑같이 적용됩니다.
+      <button class="btn primary block" data-act="go" data-to="#/book/eow2">Narration 모듈로 가기</button></div>`;
+  return `<header class="bar"><button class="ib" data-act="back" data-parent="#/home" aria-label="뒤로">${ico('back')}</button><h1>영어 콘텐츠</h1></header>
+  <div class="scroll pad"><div class="bookhead"><span class="lvl">${b.level}</span><h2>${esc(b.title)}</h2><p>${esc(b.sub)}</p></div>${body}</div>`;
+};
+
+/* ── 세션(듣고 읽기) ── */
+function stepper(pid) {
+  const q = quizOf(pid), n = practiced(pid).length;
+  const did = [!!(q || n || S.heard[pid]), !!(q || n === PAGES[pid].sents.length), !!q], now = did.indexOf(false);
+  return ['듣고 읽기', '따라 말하기', '확인 퀴즈'].map((x, i) =>
+    `<li class="${did[i] ? 'did' : i === now ? 'now' : ''}" ${i === now ? 'aria-current="step"' : ''}><i>${did[i] ? ico('check') : i + 1}</i>${x}</li>`).join('');
+}
+let pageSel = null, autoplay = false;
+VIEW.page = r => {
+  const p = PAGES[r.id], n = PAGE_ORDER.indexOf(r.id), did = practiced(r.id).length, q = quizOf(r.id);
+  S.lastPage = r.id; save();
+  pageSel = p.sents.find(id => !hist(id).length) || p.sents[0]; autoplay = false;
+  return `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow2" aria-label="뒤로">${ico('back')}</button><h1>Session ${n + 1}</h1><span class="step">약 ${p.mins}분</span>
+    <button class="ib" data-act="bm" data-id="${r.id}" aria-pressed="${!!S.bm[r.id]}" aria-label="북마크">${ico('mark')}</button></header>
+  <ol class="stepper" id="stepper" aria-label="세션 진행 단계">${stepper(r.id)}</ol>
+  <div class="scroll" id="pscroll">
+    <div class="pagehead"><h2 lang="en">${esc(p.title)}</h2>
+      <p>${esc(p.goal)}. 문장을 누르면 원어민 발음이 들려요. 따라 말하면 AI 코치가 바로 봐 줘요.</p>
+      ${p.src === 'ai' ? `<span class="tag ai">${AI_TAG}</span>` : ''}</div>
+    <ol class="sents">${p.sents.map(sid => {
+      const h = hist(sid), last = h[h.length - 1];
+      return `<li data-sid="${sid}" class="${sid === pageSel ? 'on' : ''}">
+        <button class="srow" data-act="sel" data-sid="${sid}" aria-expanded="${sid === pageSel}">
+          <span class="tx"><span class="en" lang="en">${esc(SENT[sid].en)}</span><span class="ko" ${S.showKo ? '' : 'hidden'}>${esc(SENT[sid].ko)}</span></span>
+          ${h.length ? `<span class="sc ${band(last)}" aria-label="최근 ${last}점">${last}</span>` : ''}
+        </button>
+        <div class="sacts"><button class="btn" data-act="hear" data-sid="${sid}">${ico('play')}듣기</button>
+          <button class="btn me" data-act="go" data-to="#/coach/${sid}">${ico('mic')}따라 말하기</button></div></li>`; }).join('')}</ol>
+    <div class="quizcard"><b>확인 퀴즈 ${p.quiz.length}문항</b>
+      <p>${q ? `${q.length}문항 가운데 ${right(r.id)}문항을 맞혔어요.` : did === p.sents.length ? '문장을 모두 연습했어요. 퀴즈를 풀면 세션이 끝나요.' : did ? `${p.sents.length}문장 가운데 ${did}문장을 연습했어요. 지금 풀어도 돼요.` : '문장을 하나 이상 따라 말하면 풀 수 있어요.'}</p>
+      ${q ? `<button class="btn primary block" data-act="go" data-to="#/sdone/${r.id}">세션 결과 보기</button><button class="btn block" data-act="go" data-to="#/quiz/${r.id}">퀴즈 다시 풀기</button>`
+        : `<button class="btn primary block" data-act="go" data-to="#/quiz/${r.id}" ${did ? '' : 'disabled'}>확인 퀴즈로</button>`}</div>
+    <div class="pagenav">
+      <button class="btn" data-act="go-r" data-to="#/page/${PAGE_ORDER[n - 1] || ''}" ${n === 0 ? 'disabled' : ''}>이전 세션</button>
+      <button class="btn" data-act="go-r" data-to="#/page/${PAGE_ORDER[n + 1] || ''}" ${n === PAGE_ORDER.length - 1 ? 'disabled' : ''}>다음 세션</button></div>
+  </div>
+  <footer class="dock">
+    <button class="pill nat" data-act="all" id="allbtn">${ico('play')}<span>전체 듣기</span></button>
+    <button class="pill" data-act="rate" aria-pressed="${S.rate < 1}">느리게</button>
+    <span class="grow"></span>
+    <button class="pill" data-act="ko" aria-pressed="${S.showKo}">뜻 보기</button>
+  </footer>`;
+};
+function selectSent(sid, play) {
+  pageSel = sid;
+  cur.querySelectorAll('.sents li').forEach(li => { const on = li.dataset.sid === sid; li.classList.toggle('on', on); li.querySelector('.srow').setAttribute('aria-expanded', on); });
+  if (play) hearSent(sid);
+}
+function hearSent(sid, then) {
+  const li = cur.querySelector(`.sents li[data-sid="${sid}"]`);
+  if (!li) return;
+  cur.querySelectorAll('.sents li.playing').forEach(x => x.classList.remove('playing'));
+  li.classList.add('playing');
+  const pid = SENT[sid].page;
+  if (!S.heard[pid]) { S.heard[pid] = 1; save(); $('#stepper', cur).innerHTML = stepper(pid); }
+  li.scrollIntoView({ block:'nearest', behavior:reduced ? 'auto' : 'smooth' });
+  Voice.speak(SENT[sid].en, { rate:S.rate, onend:stopped => { li.classList.remove('playing'); if (!stopped && then) then(); } });
+}
+function setAll(on) {
+  autoplay = on;
+  const b = $('#allbtn', cur); if (!b) return;
+  b.classList.toggle('playing', on); b.innerHTML = on ? `${ico('stop')}<span>멈추기</span>` : `${ico('play')}<span>전체 듣기</span>`;
+}
+function playAll(from) {
+  const p = PAGES[route().id]; if (!p) return;
+  const i = p.sents.indexOf(from);
+  if (i < 0) { setAll(false); return; }
+  selectSent(from, false);
+  hearSent(from, () => { if (!autoplay) return; const nx = p.sents[i + 1]; if (nx) setTimeout(() => autoplay && playAll(nx), 350); else setAll(false); });
+}
+
+/* ── 발음 코치 ── */
+let C = null, session = null, waveRaf = 0, recTimer = 0, anTimers = [];
+function cancelRec() { cancelAnimationFrame(waveRaf); clearTimeout(recTimer); anTimers.forEach(clearTimeout); anTimers = []; if (Rec.on || Rec.stream) Rec.close(); }
+
+VIEW.coach = r => {
+  const s = SENT[r.id], rv = r.q.q === 'review';
+  let step = '';
+  if (rv && session && session.ids.includes(r.id)) step = `복습 ${session.ids.indexOf(r.id) + 1} / ${session.ids.length}`;
+  else if (!rv) { const ss = PAGES[s.page].sents; step = `문장 ${ss.indexOf(r.id) + 1} / ${ss.length}`; }
+  return `<header class="bar"><button class="ib" data-act="back" data-parent="${rv ? '#/review' : '#/page/' + s.page}" aria-label="뒤로">${ico('back')}</button>
+    <h1>${rv ? '복습' : '따라 말하기'}</h1>${aic()}<span class="step">${step}</span></header>
+  <div class="scroll" id="cbody"></div><div id="cdock"></div>`;
+};
+AFTER.coach = (el, r) => { C = { sid:r.id, rv:r.q.q === 'review', phase:'ready', rec:null, res:null, err:'' }; paintCoach(); };
+
+function paintCoach() {
+  const body = $('#cbody', cur), dock = $('#cdock', cur); if (!body) return;
+  const s = SENT[C.sid], h = hist(C.sid);
+  if (C.phase === 'result') return paintResult(body, dock);
+  if (C.phase === 'analyzing') {
+    body.innerHTML = `<div class="analyzing">${aic('AI 코치가 듣고 있어요')}<p class="sent" lang="en">${esc(s.en)}</p>
+      <ol class="steps" role="status"><li class="doing"><i>${ico('check')}</i>소리를 단어별로 나누고 있어요</li><li><i>${ico('check')}</i>원어민 발음과 비교하고 있어요</li><li><i>${ico('check')}</i>피드백을 정리하고 있어요</li></ol></div>`;
+    dock.innerHTML = '';
+    return;
+  }
+  const a = h.length - 1;
+  const weakWords = a >= 0 ? s.issues.filter(x => lvAt(x, a) > 0).map(x => x.w) : [];
+  body.innerHTML = `<div class="practice">
+    <p class="sent" id="sent" lang="en">${tokens(C.sid).map(w => `<span class="w" data-i="${w.i}">${esc(w.t)}</span>`).join(' ')}</p>
+    <p class="ko">${esc(s.ko)}</p>${aiTag(C.sid)}
+    <div class="listen"><button class="pill nat" data-act="listen" id="lbtn">${ico('play')}<span>원어민 발음 듣기</span></button>
+      <button class="pill" data-act="rate" aria-pressed="${S.rate < 1}">느리게</button></div>
+    ${a >= 0 ? `<p class="last">지난 점수 <b>${h[a]}점</b>${weakWords.length ? `<br>다시 볼 단어 <b lang="en">${esc(weakWords.join(', '))}</b>` : ''}</p>` : ''}
+  </div>`;
+  const rec = C.phase === 'rec', asking = C.phase === 'asking';
+  dock.innerHTML = `<div class="recpanel">
+    <canvas class="wave" id="wave" aria-hidden="true"></canvas>
+    ${C.err ? `<p class="rec-err" role="alert">${esc(C.err)}</p>` : ''}
+    <p class="rec-hint" id="rhint" aria-live="polite">${rec ? '듣고 있어요 <b id="rtime">0:00</b> · 다 읽으면 버튼을 눌러 끝내요' : asking ? '마이크 사용을 허용해 주세요' : (C.err ? '버튼을 눌러 다시 녹음해요' : '버튼을 눌러 따라 읽으면 AI 코치가 바로 봐 줘요')}</p>
+    <button class="rec-btn ${rec ? 'on' : ''}" data-act="rec" aria-label="${rec ? '녹음 끝내기' : '녹음 시작'}" ${asking ? 'disabled' : ''}>${ico(rec ? 'stop' : 'mic')}</button>
+    ${asking ? '<button class="linkbtn" data-act="rec-sim">마이크 없이 시연하기</button>' : ''}
+  </div>`;
+  drawWave([]);
+}
+function drawWave(levels) {
+  const cv = $('#wave', cur); if (!cv) return;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w) return;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const bw = 4, gap = 3, n = Math.floor(w / (bw + gap));
+  const arr = levels.slice(-n);
+  for (let i = 0; i < n; i++) {
+    const k = i - (n - arr.length), v = k >= 0 ? arr[k] : 0;
+    const bh = Math.max(3, v * h), x = i * (bw + gap);
+    g.fillStyle = k >= 0 ? '#7A3BD1' : '#D7E1E0';
+    g.beginPath(); if (g.roundRect) g.roundRect(x, (h - bh) / 2, bw, bh, 2); else g.rect(x, (h - bh) / 2, bw, bh); g.fill();
+  }
+}
+async function recToggle(forceSim) {
+  if (C.phase === 'rec') return recStop();
+  if (C.phase !== 'ready' && !(forceSim && C.phase === 'asking')) return;
+  quiet(); C.err = '';
+  let real = false;
+  if (!forceSim) {
+    C.phase = 'asking'; paintCoach();
+    const my = C;
+    real = await Rec.open();
+    if (C !== my || C.phase !== 'asking') { Rec.close(); return; }   // 기다리는 사이 화면이 바뀌었거나 시연 모드로 넘어감
+    if (!real && !S.said.mic) { S.said.mic = 1; toast('마이크를 쓸 수 없어서 시연 모드로 진행해요.'); }
+  }
+  Rec.begin(real); C.phase = 'rec'; paintCoach();
+  const levels = []; let lastPush = 0;
+  const loop = t => {
+    if (!C || C.phase !== 'rec') return;
+    if (t - lastPush > 55) { levels.push(Rec.level()); lastPush = t; drawWave(levels); }
+    const sec = Math.floor((performance.now() - Rec.t0) / 1000), el = $('#rtime', cur);
+    if (el) el.textContent = `0:${String(sec).padStart(2, '0')}`;
+    waveRaf = requestAnimationFrame(loop);
+  };
+  waveRaf = requestAnimationFrame(loop);
+  recTimer = setTimeout(() => C && C.phase === 'rec' && recStop(), 20000);
+}
+async function recStop() {
+  cancelAnimationFrame(waveRaf); clearTimeout(recTimer);
+  const my = C; C.phase = 'wait';
+  const rec = await Rec.finish();
+  if (C !== my) return;
+  if (rec.dur < 0.9) { C.err = '너무 짧게 녹음됐어요. 문장을 끝까지 읽고 끝내 주세요.'; C.phase = 'ready'; return paintCoach(); }
+  if (rec.real && rec.peak < 0.012) { C.err = '목소리가 들리지 않았어요. 마이크에 조금 더 가까이 대고 말해 주세요.'; C.phase = 'ready'; return paintCoach(); }
+  C.rec = rec; C.phase = 'analyzing'; paintCoach();
+  const lis = cur.querySelectorAll('.steps li'), step = reduced ? 150 : 620;
+  [1, 2].forEach(i => anTimers.push(setTimeout(() => { if (lis[i - 1]) lis[i - 1].className = 'done'; if (lis[i]) lis[i].className = 'doing'; }, step * i)));
+  anTimers.push(setTimeout(() => { if (C !== my) return; finishAnalysis(); }, step * 3));
+}
+function finishAnalysis() {
+  const sid = C.sid, a = hist(sid).length, score = scoreAt(sid, a), prev = hist(sid).slice(-1)[0];
+  const j = k => Math.round((rnd(sid + k + a) - .5) * 4);
+  const ev = record(sid, score);
+  C.res = { a, score, prev, ev, acc:clamp(score - 6 + j('a'), 20, 99), into:clamp(score + 3 + j('i'), 20, 99), flu:clamp(score + 8 + j('f'), 20, 99) };
+  if (session && C.rv) session.end[sid] = score;
+  C.phase = 'result'; paintCoach();
+}
+
+function contour(sid, a) {            // 단어마다 억양 높이(0~1): 원어민과 나
+  const tk = tokens(sid), n = tk.length, k = [.32, .66, .9, 1][clamp(a, 0, 3)];
+  let x = 14; const pts = [];
+  tk.forEach((w, i) => {
+    const wd = Math.max(30, w.t.length * 8.4 + 14), pos = n > 1 ? i / (n - 1) : 0;
+    let nat = .68 - .3 * pos + (FUNC.has(w.key) ? -.08 : .12) + (rnd(sid + 'n' + i) - .5) * .1;
+    if (/[,;:]$/.test(w.t)) nat += .1;
+    if (i === n - 1) nat -= .12;
+    pts.push({ i, x0:x, w:wd, x:x + wd / 2, nat:clamp(nat, .08, .92), L:lvAt(w.issue, a), t:w.t });
+    x += wd;
+  });
+  const mean = pts.reduce((s, p) => s + p.nat, 0) / n;
+  pts.forEach(p => {
+    let me = mean + (p.nat - mean) * k + (rnd(sid + 'm' + p.i + a) - .5) * .1 * (1.15 - k);
+    if (p.L) me += (p.nat > mean ? -1 : 1) * .07 * p.L;
+    p.me = clamp(me, .06, .94);
+  });
+  return { pts, width:x + 14 };
+}
+function smooth(P) {
+  if (P.length < 2) return '';
+  let d = `M${P[0][0].toFixed(1)},${P[0][1].toFixed(1)}`;
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[i - 1] || P[i], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2] || p2;
+    d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+function contourSvg(sid, a) {
+  const c = contour(sid, a), top = 14, ph = 76, H = 132, W = c.width + 46;
+  const y = v => top + (1 - v) * ph;
+  const N = c.pts.map(p => [p.x, y(p.nat)]), M = c.pts.map(p => [p.x, y(p.me)]);
+  const ln = N[N.length - 1], lm = M[M.length - 1];
+  let yn = ln[1] + 4, ym = lm[1] + 4;
+  if (Math.abs(yn - ym) < 13) { if (yn <= ym) { yn -= 6; ym += 7; } else { yn += 7; ym -= 6; } }
+  return `<svg class="contour" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="문장을 읽는 동안의 억양 높이를 원어민과 내 발음으로 겹쳐 그린 그래프">
+    ${c.pts.filter(p => p.L).map(p => `<rect class="z${p.L}" x="${p.x0 + 1}" y="${top - 8}" width="${p.w - 2}" height="${ph + 16}" rx="6"/>`).join('')}
+    <line class="grid" x1="8" x2="${c.width}" y1="${y(.75)}" y2="${y(.75)}"/><line class="grid" x1="8" x2="${c.width}" y1="${y(.25)}" y2="${y(.25)}"/>
+    <path class="n" d="${smooth(N)}"/><path class="m" d="${smooth(M)}"/>
+    <circle class="dn" cx="${ln[0]}" cy="${ln[1]}" r="4.5"/><circle class="dm" cx="${lm[0]}" cy="${lm[1]}" r="4.5"/>
+    <text class="end" x="${ln[0] + 9}" y="${yn}">원어민</text><text class="end" x="${lm[0] + 9}" y="${ym}">나</text>
+    ${c.pts.map(p => `<text x="${p.x}" y="${H - 16}">${esc(p.t)}</text>${p.L ? `<line class="u${p.L}" x1="${p.x0 + 6}" x2="${p.x0 + p.w - 6}" y1="${H - 8}" y2="${H - 8}"/>` : ''}`).join('')}
+    <line class="ph" id="ph" x1="0" x2="0" y1="${top - 8}" y2="${top + ph + 8}"/>
+    ${c.pts.map(p => `<rect class="hit" data-act="word" data-i="${p.i}" x="${p.x0}" y="0" width="${p.w}" height="${H}"><title>${esc(p.t)}</title></rect>`).join('')}
+  </svg>`;
+}
+
+function nextTarget() {
+  const s = SENT[C.sid];
+  if (C.rv && session) { const i = session.ids.indexOf(C.sid), nx = session.ids[i + 1]; return nx ? { label:'다음 복습 문장', to:`#/coach/${nx}?q=review` } : { label:'복습 결과 보기', to:'#/done' }; }
+  if (C.rv) return { label:'복습 목록으로', back:'#/review' };
+  const ss = PAGES[s.page].sents, nx = ss[ss.indexOf(C.sid) + 1];
+  if (nx) return { label:'다음 문장', to:`#/coach/${nx}` };
+  return quizOf(s.page) ? { label:'세션 결과 보기', to:`#/sdone/${s.page}` } : { label:'확인 퀴즈로', to:`#/quiz/${s.page}` };
+}
+function paintResult(body, dock) {
+  const s = SENT[C.sid], R = C.res, b = band(R.score);
+  const verdict = { good:'또렷하게 들려요', fair:'거의 다 왔어요', weak:'다시 연습해요' }[b];
+  const delta = R.prev == null ? '첫 시도예요' : R.score > R.prev ? `지난번보다 ${R.score - R.prev}점 올랐어요` : R.score === R.prev ? '지난번과 같은 점수예요' : `지난번보다 ${R.prev - R.score}점 내려갔어요`;
+  const inRv = S.review.includes(C.sid);
+  const banner = R.ev === 'graduated' ? `<div class="banner good">${ico('check')}<p>${PASS}점을 넘겨서 복습 목록에서 졸업했어요.</p></div>`
+    : R.ev === 'added' ? `<div class="banner"><p>${FAIL}점 아래라서 복습 목록에 담았어요.</p><button class="linkbtn" data-act="rv-remove">빼기</button></div>`
+    : R.ev === 'kept' ? `<div class="banner"><p>복습 목록에 남아 있어요. ${PASS}점을 넘기면 졸업해요.</p></div>`
+    : (!inRv && R.score < PASS) ? `<div class="banner"><p>나중에 다시 연습하고 싶다면 복습 목록에 담아 두세요.</p><button class="linkbtn" data-act="rv-add">담기</button></div>` : '';
+  const words = tokens(C.sid).map(w => {
+    const L = lvAt(w.issue, R.a), fixed = w.issue && L === 0 && R.a > 0 && lvAt(w.issue, R.a - 1) > 0;
+    return `<button class="w ${fixed ? 'fixed' : ''}" data-act="word" data-i="${w.i}" data-lv="${L}" aria-label="${esc(w.key)}: ${LV_NAME[L]}">${esc(w.t)}</button>`;
+  }).join(' ');
+  const nat = estDur(s.en) / 1000;
+  const nx = nextTarget(), retryFirst = R.score < PASS;
+  body.scrollTop = 0;
+  body.innerHTML = `<div class="result">${aic('AI 코치 발음 분석')}
+    <div class="scorehead ${b}"><p class="num" aria-label="${R.score}점">${R.score}<small>점</small></p>
+      <p class="verdict"><b>${verdict}</b><span>${delta}</span></p></div>
+    <div class="scale" aria-hidden="true"><div class="trk"></div><div class="mk" style="left:0%"></div>
+      <i class="tick" style="left:${FAIL}%"></i><i class="tick" style="left:${PASS}%"></i>
+      <span class="tk" style="left:${FAIL / 2}%">복습 목록으로</span><span class="tk n" style="left:${FAIL}%">${FAIL}</span><span class="tk n" style="left:${PASS}%">${PASS}</span><span class="tk" style="left:${(PASS + 100) / 2}%">통과</span></div>
+    ${banner}
+    <section class="rsec"><h2>단어별 정확도${aiTag(C.sid)}</h2>
+      <p class="sent marked" lang="en">${words}</p>
+      <p class="key"><span><i class="k2"></i>교정 필요</span><span><i class="k1"></i>아쉬움</span>${R.a > 0 ? '<span><i class="k0"></i>이번에 고친 단어</span>' : ''}<span>단어를 누르면 고치는 방법이 나와요</span></p></section>
+    <section class="rsec"><h2>원어민과 억양 비교</h2>
+      <div class="chartcard"><div class="legend"><span><i></i>원어민</span><span><i class="m"></i>나</span></div>
+        <div class="cscroll" id="cscroll">${contourSvg(C.sid, R.a)}</div>
+        <p class="chartnote">선이 위로 갈수록 목소리가 높아요.<span id="swipe" hidden> 옆으로 밀면 문장 끝까지 볼 수 있어요.</span></p>
+        <div class="ab"><button class="pill nat" data-act="ab-nat">${ico('play')}<span>원어민</span></button>
+          <button class="pill mine" data-act="ab-me">${ico('play')}<span>내 발음</span></button>
+          <button class="pill" data-act="ab-both">${ico('swap')}<span>번갈아 듣기</span></button></div></div></section>
+    <section class="rsec"><h2>항목별 점수</h2><div class="metrics">
+      <div class="metric"><span>발음 정확도</span><div class="mb"><i data-w="${R.acc}"></i></div><b>${R.acc}</b></div>
+      <div class="metric"><span>억양·강세</span><div class="mb"><i data-w="${R.into}"></i></div><b>${R.into}</b></div>
+      <div class="metric"><span>속도·끊어 읽기</span><div class="mb"><i data-w="${R.flu}"></i></div><b>${R.flu}</b>
+        <small>내가 말한 시간 ${C.rec.dur.toFixed(1)}초, 원어민 ${nat.toFixed(1)}초</small></div></div></section>
+    <section class="rsec"><h2>${aic('AI 코치 한마디')}</h2><p class="coachnote">${esc(s.coach[clamp(R.a, 0, s.coach.length - 1)])}</p></section>
+  </div>`;
+  dock.innerHTML = `<footer class="dock two">
+    <button class="btn ${retryFirst ? 'me' : ''}" data-act="retry">${ico('mic')}다시 도전</button>
+    <button class="btn ${retryFirst ? '' : 'primary'}" data-act="next">${esc(nx.label)}</button></footer>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const mk = $('.scale .mk', cur); if (mk) mk.style.left = R.score + '%';
+    cur.querySelectorAll('.mb i').forEach(i => { i.style.width = i.dataset.w + '%'; });
+    const sc = $('#cscroll', cur), sw = $('#swipe', cur);
+    if (sc && sw) sw.hidden = sc.scrollWidth <= sc.clientWidth + 4;
+  }));
+}
+function playhead(x) {
+  const ph = $('#ph', cur), sc = $('#cscroll', cur); if (!ph) return;
+  if (x == null) { ph.classList.remove('show'); return; }
+  ph.classList.add('show'); ph.style.transform = `translateX(${x}px)`;
+  const want = x - sc.clientWidth / 2;
+  if (Math.abs(sc.scrollLeft - want) > 40) sc.scrollTo({ left:Math.max(0, want), behavior:reduced ? 'auto' : 'smooth' });
+}
+function setPlaying(act, on) { cur.querySelectorAll('.ab .pill').forEach(b => b.classList.toggle('playing', on && b.dataset.act === act)); }
+function abNative(act, then) {
+  const c = contour(C.sid, C.res.a);
+  setPlaying(act, true);
+  Voice.speak(SENT[C.sid].en, { rate:S.rate, onword:i => playhead(c.pts[i].x), onend:stopped => { playhead(null); if (!stopped && then) then(); else setPlaying(act, false); } });
+}
+function abMine(act) {
+  const c = contour(C.sid, C.res.a), x0 = c.pts[0].x, x1 = c.pts[c.pts.length - 1].x;
+  setPlaying(act, true);
+  playMine(C.rec, f => playhead(x0 + (x1 - x0) * f), () => { playhead(null); setPlaying(act, false); });
+}
+
+/* ── 확인 퀴즈 ── */
+let QZ = null;
+const QKIND = { listen:'듣고 고르기', choice:'내용 이해', blank:'빈칸 채우기', order:'순서 맞추기' };
+VIEW.quiz = r => `<header class="bar"><button class="ib" data-act="back" data-parent="#/page/${r.id}" aria-label="뒤로">${ico('back')}</button>
+    <h1>Session ${sno(r.id)} 확인 퀴즈</h1><span class="step" id="qstep"></span></header>
+  <div class="qbar" id="qbar" aria-hidden="true"></div><div class="scroll" id="qbody"></div><footer class="dock" id="qdock"></footer>`;
+AFTER.quiz = (el, r) => { S.lastPage = r.id; save(); QZ = { pid:r.id, i:0, pick:[], checked:false, res:[], ipa:voiceless }; paintQuiz(); };
+const qRight = q => q.type === 'order' ? q.a.every((x, i) => QZ.pick[i] === x) : QZ.pick[0] === q.a;
+function paintQuiz() {
+  const qs = PAGES[QZ.pid].quiz, q = qs[QZ.i], order = q.type === 'order', ck = QZ.checked, ok = ck && qRight(q);
+  $('#qstep', cur).textContent = `${QZ.i + 1} / ${qs.length}`;
+  $('#qbar', cur).innerHTML = qs.map((_, i) => `<i class="${i <= QZ.i ? 'on' : ''}"></i>`).join('');
+  const opt = (o, i) => {
+    const at = QZ.pick.indexOf(i), on = at >= 0;
+    let cls = '', mark = order ? (on ? at + 1 : '') : (on ? ico('check') : ''), note = '';
+    if (ck) {
+      if (order) { const want = q.a.indexOf(i); cls = at === want ? 'ok' : 'no'; note = at === want ? '정답' : `정답은 ${want + 1}번`; }
+      else if (i === q.a) { cls = 'ok'; mark = ico('check'); note = '정답'; }
+      else if (on) { cls = 'no'; mark = ico('close'); note = '내 답'; }
+    }
+    return `<button class="qopt ${cls}" data-act="q-pick" data-i="${i}" aria-pressed="${on}" ${ck ? 'aria-disabled="true"' : ''}><span class="n" aria-hidden="true">${mark}</span>
+      <span class="o" lang="en">${esc(o)}${ck && q.ipas ? `<small>${esc(q.ipas[i])}</small>` : ''}</span>${note ? `<em>${note}</em>` : ''}</button>`;
+  };
+  $('#qbody', cur).innerHTML = `<div class="quiz">
+    <p class="kind">${QKIND[q.type]}<span class="tag ai">${AI_QUIZ_TAG}</span></p>
+    <h2>${esc(q.q)}</h2>
+    ${q.en ? `<p class="qsent" lang="en">${esc(q.en).replace('___', `<u>${ck ? esc(q.opts[q.a]) : '&nbsp;'}</u>`)}</p>` : ''}
+    ${q.type === 'listen' ? `<div class="listen"><button class="pill nat" data-act="q-hear">${ico('play')}<span>소리 듣기</span></button>
+      <button class="pill" data-act="q-hear" data-slow="1">천천히 듣기</button></div>
+      <div id="qipa">${ipaLine(q)}</div>` : ''}
+    <div class="qopts">${q.opts.map(opt).join('')}</div>
+    ${ck ? `<div class="qfb ${ok ? 'good' : ''}" role="status"><b>${ok ? '맞았어요' : '아쉬워요'}</b>${esc(q.why)}</div>` : ''}
+  </div>`;
+  const ready = QZ.pick.length === (order ? q.opts.length : 1);
+  $('#qdock', cur).innerHTML = ck ? `<button class="btn primary block" data-act="q-next">${QZ.i + 1 < qs.length ? '다음 문제' : '세션 마치기'}</button>`
+    : `<button class="btn primary block" data-act="q-check" ${ready ? '' : 'disabled'}>정답 확인</button>`;
+  if (ck) { const f = $('.qfb', cur); f.scrollIntoView({ block:'nearest' }); }
+}
+const ipaLine = q => QZ.ipa ? `<p class="qipa">들려주는 소리<b lang="en">${esc(q.ipa)}</b></p>` : '<button class="linkbtn" style="min-height:44px" data-act="q-ipa">소리가 안 들리면 발음 기호로 보기</button>';
+function showIpa() {                // 영어 음성이 없는 기기나 소리를 못 켜는 곳에서도 풀 수 있게
+  if (!QZ) return;
+  QZ.ipa = true;
+  const el = $('#qipa', cur); if (el) el.innerHTML = ipaLine(PAGES[QZ.pid].quiz[QZ.i]);
+}
+
+/* ── 세션 완료 ── */
+const statBox = rows => `<div class="stats">${rows.map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>`;
+VIEW.sdone = r => {
+  const pid = r.id, p = PAGES[pid], q = quizOf(pid), n = sno(pid);
+  const bar = `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow2 #/page/${pid}" aria-label="뒤로">${ico('back')}</button><h1>Session ${n} 결과</h1></header>`;
+  if (!q) return `${bar}<div class="scroll"><div class="empty"><b>아직 마치지 않은 세션이에요</b>확인 퀴즈까지 풀면 결과가 나와요.<br>
+    <button class="btn primary" data-act="go-r" data-to="#/page/${pid}">이 세션 학습하기</button></div></div>`;
+  S.lastPage = pid;
+  const did = practiced(pid), avg = avgLast(did), fixed = fixedWords(did), left = PAGE_ORDER.filter(x => !quizOf(x)).length;
+  const after = PAGE_ORDER.slice(n).find(x => !quizOf(x)) || PAGE_ORDER.find(x => !quizOf(x));
+  return `${bar}<div class="scroll"><div class="donehead"><h2>Session ${n} 완료</h2>
+      <p>${left ? `모듈을 마치기까지 세션 ${left}개가 남았어요.` : '세 세션을 모두 마쳤어요. 모듈 결과를 확인해 보세요.'}</p></div>
+    <div class="pad" style="padding-top:14px">
+      ${statBox([[avg == null ? '–' : avg, '평균 점수'], [`${right(pid)}/${q.length}`, '맞힌 퀴즈'], [`${did.length}/${p.sents.length}`, '연습한 문장']])}
+      <h3 class="sec-h">${aic('AI 코치 총평')}</h3>
+      <p class="coachnote">${esc(coachSummary(did))}</p>
+      ${fixed.length ? `<h3 class="sec-h">이번 세션에서 고친 단어</h3><p class="notice" style="margin-top:0;background:var(--good-tint)" lang="en">${esc(fixed.join(', '))}</p>` : ''}
+      <h3 class="sec-h">문장별 점수${p.src === 'ai' ? ` <span class="tag ai">${AI_TAG}</span>` : ''}</h3>
+      <ul class="list sumlist">${p.sents.map(id => { const h = hist(id), a = h[0], z = h[h.length - 1];
+        return `<li><span class="en" lang="en">${esc(SENT[id].en)}</span><span class="chg">${!h.length ? '<small>건너뜀</small>' : h.length > 1 ? `<span class="sc ${band(a)}">${a}</span>${ico('arrow')}<span class="sc ${band(z)}">${z}</span>` : `<span class="sc ${band(z)}">${z}</span>`}</span></li>`; }).join('')}</ul>
+    </div></div>
+  <footer class="dock two"><button class="btn" data-act="up" data-parents="#/home">홈으로</button>
+    <button class="btn primary" data-act="go-r" data-to="${after ? `#/page/${after}` : '#/mreport'}">${after ? `Session ${sno(after)} 시작` : '모듈 결과 보기'}</button></footer>`;
+};
+
+/* ── 모듈 결과 리포트 ── */
+VIEW.mreport = () => {
+  const doneP = PAGE_ORDER.filter(quizOf), fin = doneP.length === PAGE_ORDER.length, up = nextUp();
+  const ids = PAGE_ORDER.flatMap(practiced), avg = avgLast(ids), qn = doneP.reduce((a, p) => a + quizOf(p).length, 0), qr = doneP.reduce((a, p) => a + right(p), 0);
+  return `<header class="bar"><button class="ib" data-act="up" data-parents="#/home #/book/eow2 #/report" aria-label="뒤로">${ico('back')}</button><h1>모듈 결과 리포트</h1></header>
+  <div class="scroll"><div class="donehead"><h2>${fin ? `${MODULE.name} 모듈을 마쳤어요` : `세션 ${PAGE_ORDER.length}개 가운데 ${doneP.length}개를 마쳤어요`}</h2>
+      <p>${fin ? '세 세션의 기록을 모아 정리했어요.' : '세션을 모두 마치면 전체 결과가 채워져요.'}</p></div>
+    <div class="pad" style="padding-top:14px">
+      ${statBox([[`${doneP.length}/${PAGE_ORDER.length}`, '마친 세션'], [avg == null ? '–' : avg, '평균 점수'], [qn ? `${qr}/${qn}` : '–', '맞힌 퀴즈']])}
+      <h3 class="sec-h">${aic('AI 코치 총평')}</h3>
+      <p class="coachnote">${esc(coachSummary(ids))}</p>
+      <h3 class="sec-h">세션별 점수 변화 (첫 시도 → 최근)</h3>
+      <ul class="list">${PAGE_ORDER.map(pid => { const d = practiced(pid), f = avgFirst(d), l = avgLast(d), q = quizOf(pid);
+        const near = f != null && Math.abs(l - f) < 13, pos = v => clamp((v - 40) / 60 * 100, 0, 100);
+        return `<li class="trend"><p class="hd"><b>Session ${sno(pid)}</b><span lang="en">${esc(PAGES[pid].title)}</span></p>
+          ${f == null ? '' : `<div class="rail" role="img" aria-label="첫 시도 평균 ${f}점, 최근 평균 ${l}점"><i style="left:${Math.min(pos(f), pos(l))}%;width:${Math.abs(pos(l) - pos(f))}%"></i><u style="left:${pos(f)}%"></u><u class="l" style="left:${pos(l)}%"></u>
+            ${near ? `<s style="left:${(pos(f) + pos(l)) / 2}%">${f === l ? `${l}점` : `${f} → ${l}점`}</s>` : `<s style="left:${pos(f)}%">${f}</s><s style="left:${pos(l)}%">${l}점</s>`}</div>`}
+          <p class="q">${d.length}/${PAGES[pid].sents.length}문장 연습 · ${q ? `퀴즈 ${right(pid)}/${q.length}` : '퀴즈를 아직 풀지 않았어요'}</p></li>`; }).join('')}</ul>
+      <h3 class="sec-h">더 연습하면 좋은 소리</h3>
+      ${soundList(ids)}
+    </div></div>
+  <footer class="dock two">${!fin ? `<button class="btn primary" data-act="go-r" data-to="${up.to}">${up.label}</button>`
+    : `<button class="btn ${S.review.length ? '' : 'primary'}" data-act="up" data-parents="#/home">홈으로</button>${S.review.length ? `<button class="btn me" data-act="tab" data-to="#/review">${S.review.length}문장 복습하기</button>` : ''}`}</footer>`;
+};
+function soundList(ids) {
+  const snd = weakSounds(ids);
+  return snd.length ? `<ul class="list">${snd.map(x => `<li class="sound"><span class="ic" lang="en" aria-hidden="true">${CATS[x.c].ipa}</span>
+      <b>${CATS[x.c].name}<small>단어 ${x.total}개 가운데 ${x.bad}개가 불안정</small></b>
+      <p><span class="dots" aria-hidden="true">${[...Array(Math.min(x.total, 8))].map((_, i) => `<i class="${i < x.bad ? 'x' : ''}"></i>`).join('')}</span><span lang="en">${esc(x.words.join(', '))}</span></p>
+      ${x.rv ? `<button class="linkbtn go" data-act="tab" data-to="#/review?cat=${x.c}">이 소리가 든 문장 복습하기</button>`
+        : x.worst ? `<button class="linkbtn go" data-act="go" data-to="#/coach/${x.worst}">이 소리가 든 문장 연습하기</button>` : ''}</li>`).join('')}</ul>`
+    : `<p class="notice" style="margin-top:0">${ids.length ? '아직 불안정한 소리가 없어요. 문장을 더 따라 말하면 여기에 정리돼요.' : '문장을 따라 말하면 여기에 정리돼요.'}</p>`;
+}
+
+/* 단어 시트 */
+function wordSheet(i) {
+  const w = tokens(C.sid)[i], a = C.res.a, is = w.issue, L = lvAt(is, a);
+  const fixed = is && L === 0;
+  const segs = is ? `<div class="segs2" lang="en">${is.segs.map(([p, b]) => { const st = Math.min(b, L); return `<div class="seg s${st}"><b>${esc(p)}</b><span>${['정확', '아쉬움', '교정'][st]}</span></div>`; }).join('')}</div>` : '';
+  const cat = is ? CATS[is.cat] : null;
+  sheet(`<div class="wsheet">
+    <p class="word" lang="en">${esc(w.key)}</p>${is ? `<p class="ipa" lang="en">${esc(is.ipa)}</p>` : ''}
+    <p class="state s${L}">${LV_NAME[L]}</p>
+    ${segs}
+    ${is ? `<dl>${L > 0 ? `<dt>이렇게 들렸어요</dt><dd>${esc(is.heard)}</dd>` : `<dt>이번에는</dt><dd>${fixed && a > 0 ? '지난번에 틀렸던 소리를 정확하게 냈어요.' : '정확하게 발음했어요.'}</dd>`}
+      <dt>${esc(cat.name)} 내는 법</dt><dd>${esc(cat.tip)}</dd></dl>` : '<dl><dt>이번에는</dt><dd>원어민 발음과 거의 같게 들렸어요.</dd></dl>'}
+    <div class="listen"><button class="pill nat" data-act="word-hear" data-w="${esc(w.key)}">${ico('play')}<span>이 단어 듣기</span></button>
+      <button class="pill" data-act="word-hear" data-w="${esc(w.key)}" data-slow="1">천천히 듣기</button></div>
+  </div>`, `${w.key} 발음 피드백`);
+}
+
+/* ── 복습 ── */
+const sampleBtn = '<br><button class="linkbtn" style="min-height:44px;margin-top:8px" data-act="sample">예시 기록 불러와서 보기</button>';
+let rvCat = 'all';
+VIEW.review = r => {
+  if (r.q.cat && CATS[r.q.cat]) rvCat = r.q.cat;
+  const all = S.review, counts = {};
+  all.forEach(id => catsOf(id).forEach(c => { counts[c] = (counts[c] || 0) + 1; }));
+  if (rvCat !== 'all' && !counts[rvCat]) rvCat = 'all';
+  const list = rvCat === 'all' ? all : all.filter(id => catsOf(id).includes(rvCat));
+  const head = `<header class="tophead"><h1>${all.length ? `다시 연습할 문장 <em>${all.length}개</em>` : '복습'}</h1>
+    <p>${FAIL}점 아래로 나온 문장은 자동으로 여기에 모여요. ${PASS}점을 넘기면 목록에서 졸업해요.</p></header>`;
+  const grads = S.grad.length ? `<details class="grads"><summary>${ico('chev')}졸업한 문장 ${S.grad.length}개</summary><ul>${S.grad.map(id =>
+    `<li><span class="en" lang="en">${esc(SENT[id].en)}</span><span class="sc good">${hist(id).slice(-1)[0]}</span></li>`).join('')}</ul></details>` : '';
+  if (!all.length) return `${head}<div class="scroll"><div class="empty"><b>복습할 문장이 없어요</b>세션에서 문장을 따라 말하면, 점수가 낮은 문장이 여기에 모여요.
+    <br><button class="btn primary" data-act="go" data-to="#/page/${S.lastPage}">문장 연습하러 가기</button>${all.length || S.grad.length ? '' : sampleBtn}</div>${grads}</div>${tabs('review')}`;
+  return `${head}<div class="scroll">
+    <div class="chips" role="group" aria-label="약한 소리로 걸러 보기">
+      <button class="pill" data-act="rv-cat" data-cat="all" aria-pressed="${rvCat === 'all'}">전체<b>${all.length}</b></button>
+      ${Object.keys(CATS).filter(c => counts[c]).map(c => `<button class="pill" data-act="rv-cat" data-cat="${c}" aria-pressed="${rvCat === c}">${CATS[c].name}<b>${counts[c]}</b></button>`).join('')}</div>
+    <ul class="rv">${list.map(id => { const h = hist(id), a = h.length - 1, last = h[a];
+      return `<li><button class="rvi" data-act="rv-start" data-sid="${id}">
+        <span class="en" lang="en">${marked(id, a)}</span>
+        <span class="meta"><span class="sc ${band(last)}">${last}</span><span>${h.length}번 연습</span><span class="cat">${catsOf(id).map(c => CATS[c].name).join(', ')}</span><span lang="en">${esc(PAGES[SENT[id].page].title)}</span>${aiTag(id)}</span></button></li>`; }).join('')}</ul>
+    ${grads}</div>
+  <div class="cta"><button class="btn me block" data-act="rv-start">${ico('mic')}${list.length}문장 복습 시작</button></div>${tabs('review')}`;
+};
+function startReview(from) {
+  const all = rvCat === 'all' ? S.review : S.review.filter(id => catsOf(id).includes(rvCat));
+  const ids = from ? all.slice(all.indexOf(from)) : all.slice();
+  if (!ids.length) return;
+  session = { ids, start:Object.fromEntries(ids.map(id => [id, hist(id).slice(-1)[0]])), end:{} };
+  nav(`#/coach/${ids[0]}?q=review`);
+}
+VIEW.done = () => {
+  if (!session) return `<header class="bar"><button class="ib" data-act="back" data-parent="#/review" aria-label="뒤로">${ico('back')}</button><h1>복습 결과</h1></header>
+    <div class="scroll"><div class="empty"><b>진행 중인 복습이 없어요</b><button class="btn primary" data-act="tab" data-to="#/review">복습 목록으로</button></div></div>`;
+  const did = session.ids.filter(id => session.end[id] != null), grad = did.filter(id => session.end[id] >= PASS).length, left = S.review.length;
+  return `<header class="bar"><button class="ib" data-act="back" data-parent="#/review" aria-label="뒤로">${ico('back')}</button><h1>복습 결과</h1></header>
+  <div class="scroll"><div class="donehead"><h2>${did.length}문장 가운데 ${grad}문장이 졸업했어요</h2>
+    <p>${left ? `복습 목록에 ${left}문장이 남아 있어요.` : '복습 목록을 모두 비웠어요.'}</p></div>
+    <ul class="dl">${session.ids.map(id => { const e = session.end[id], st = session.start[id];
+      return `<li><p class="en" lang="en">${esc(SENT[id].en)}</p>${aiTag(id)}<p class="chg">${e == null ? '이번에는 건너뛰었어요' : `<span class="sc ${band(st)}">${st}</span>${ico('arrow')}<span class="sc ${band(e)}">${e}</span>${e >= PASS ? '<span class="tag g">졸업</span>' : '<span class="tag">복습에 남음</span>'}`}</p></li>`; }).join('')}</ul></div>
+  <footer class="dock two">${left ? `<button class="btn" data-act="tab" data-to="#/review">복습 목록으로</button><button class="btn me" data-act="rv-again">${ico('mic')}남은 문장 복습</button>` : `<button class="btn primary" data-act="tab" data-to="#/home">홈으로</button>`}</footer>`;
+};
+
+/* ── 리포트 ── */
+let daySel = 6;
+VIEW.report = () => {
+  const ids = Object.keys(S.hist).filter(id => hist(id).length);
+  const lasts = ids.map(id => hist(id).slice(-1)[0]);
+  const avg = lasts.length ? Math.round(lasts.reduce((a, c) => a + c, 0) / lasts.length) : 0;
+  const wk = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i - 6); return { n:S.days[dayKey(i - 6)] || 0, d:'일월화수목금토'[d.getDay()], today:i === 6 }; });
+  const max = Math.max(4, ...wk.map(x => x.n)), total = wk.reduce((a, x) => a + x.n, 0);
+  return `<header class="tophead"><h1>내 발음 리포트</h1><p>연습 기록을 모아 어떤 소리를 더 연습하면 좋을지 알려 줘요.</p></header>
+  ${!ids.length ? `<div class="scroll"><div class="empty"><b>아직 연습 기록이 없어요</b>문장을 따라 말하면 점수와 약한 소리가 여기에 정리돼요.
+    <br><button class="btn primary" data-act="go" data-to="#/page/${S.lastPage}">문장 연습하러 가기</button>${sampleBtn}</div></div>` : `
+  <div class="scroll pad">
+    <div class="stats"><div><b>${ids.length}</b><span>연습한 문장</span></div><div><b>${avg}</b><span>평균 점수</span></div><div><b>${S.grad.length}</b><span>졸업한 문장</span></div></div>
+    <h3 class="sec-h">최근 7일 연습</h3>
+    <div class="week"><p class="cap">7일 동안 <b>${total}번</b> 따라 말했어요. 막대를 누르면 그날 횟수가 보여요.</p>
+      <div class="bars">${wk.map((x, i) => { const hgt = Math.round(x.n / max * 84); return `<button data-act="day" data-i="${i}" aria-pressed="${i === daySel}" aria-label="${x.d}요일 ${x.n}번"><em style="bottom:${hgt + 6}px">${x.n}번</em><i style="height:${hgt}px"></i></button>`; }).join('')}</div>
+      <div class="days">${wk.map(x => x.today ? '<b>오늘</b>' : `<span>${x.d}</span>`).join('')}</div></div>
+    <h3 class="sec-h">더 연습하면 좋은 소리</h3>
+    ${soundList(ids)}
+    <h3 class="sec-h">모듈 결과</h3>
+    <ul class="list"><li><button class="rowb" data-act="go" data-to="#/mreport"><span class="t"><b>${MODULE.name} 모듈 결과 리포트</b><span>세션 ${PAGE_ORDER.length}개 가운데 ${PAGE_ORDER.filter(quizOf).length}개 완료</span></span>${ico('chev')}</button></li></ul>
+  </div>`}${tabs('report')}`;
+};
+
+/* ═════════════════════════ 7. 시트·토스트·안내 ═════════════════════════ */
+let sheetEl = null, lastFocus = null, toastEl = null, toastT = 0;
+function sheet(html, label) {
+  closeSheet(true);
+  lastFocus = document.activeElement;
+  sheetEl = document.createElement('div'); sheetEl.className = 'sheetwrap';
+  sheetEl.innerHTML = `<div class="scrim" data-act="sheet-close"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1"><div class="grab"></div>
+    <button class="ib x" data-act="sheet-close" aria-label="닫기">${ico('close')}</button>${html}</div>`;
+  app.appendChild(sheetEl);
+  requestAnimationFrame(() => requestAnimationFrame(() => sheetEl && sheetEl.classList.add('open')));
+  sheetEl.querySelector('.sheet').focus({ preventScroll:true });
+}
+function closeSheet(now) {
+  if (!sheetEl) return;
+  const el = sheetEl; sheetEl = null; Voice.stop();
+  if (now || reduced) el.remove(); else { el.classList.remove('open'); setTimeout(() => el.remove(), 300); }
+  if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll:true });
+}
+function toast(msg, act, fn) {
+  clearTimeout(toastT); if (toastEl) toastEl.remove();
+  toastEl = document.createElement('div'); toastEl.className = 'toast'; toastEl.setAttribute('role', 'status');
+  toastEl.innerHTML = `<p>${esc(msg)}</p>${act ? `<button>${esc(act)}</button>` : ''}`;
+  if (act) toastEl.querySelector('button').onclick = () => { toastEl.remove(); fn(); };
+  app.appendChild(toastEl);
+  toastT = setTimeout(() => toastEl && toastEl.remove(), 3600);
+}
+function infoSheet() {
+  sheet(`<div class="info"><h2>프로토타입 안내</h2>
+    <p>‘녹음기를 AI 코치로: 즉시 피드백 기반 발음 학습 UI/UX 개선 제안’의 화면과 이용 흐름을 보여 주는 시연용 앱입니다.</p>
+    <h3>학습 구성</h3><ul><li>Module 1개(Narration) 안에 Session 3개, 모두 약 ${totalMins}분</li><li>세션마다 듣고 읽기 → 따라 말하기와 AI 피드백 → 확인 퀴즈, 세 세션을 마치면 모듈 결과 리포트</li></ul>
+    <h3>실제로 동작하는 것</h3><ul><li>화면 이동, 세션 진행, 확인 퀴즈 채점, 북마크, 뜻 보기</li><li>마이크 녹음과 내 발음 다시 듣기 (마이크를 허용한 경우)</li><li>원어민 발음 재생 (기기에 내장된 영어 음성 사용)</li><li>70점 미만 자동 복습, 85점 이상 졸업 규칙과 기록 저장</li></ul>
+    <h3>시연용 예시 데이터</h3><ul><li>발음 점수, 단어별 판정, 억양 곡선은 문장마다 미리 정해 둔 값입니다. 다시 도전할수록 점수가 오르도록 짜여 있습니다.</li><li>AI 코치의 한마디와 총평은 미리 써 둔 문구를 기록에 맞춰 보여 줍니다.</li></ul>
+    <h3>콘텐츠 출처와 생성형 AI 활용</h3><ul><li>Session 1 ‘What Is Narration?’ 지문: HUFS Contents 앱의 The Essence of Writing (앱 스토어에 공개된 화면)</li><li>‘${AI_TAG}’ 표시가 붙은 영어 문장(Session 2·3), ‘${AI_QUIZ_TAG}’ 표시가 붙은 퀴즈 9문항, 모든 한국어 뜻풀이, 발음 피드백과 총평 문구: 생성형 AI Claude(Anthropic)로 작성</li><li>화면 설계와 코드: Claude Code를 활용해 제작</li></ul>
+    <button class="btn block" data-act="sample">예시 기록 불러오기</button>
+    <button class="btn block" data-act="reset">처음부터 다시 시작하기</button></div>`, '프로토타입 안내');
+}
+
+/* ═════════════════════════ 8. 동작 연결 ═════════════════════════ */
+const ACT = {
+  go:el => nav(el.dataset.to),
+  'go-r':el => nav(el.dataset.to, true),
+  tab:el => { if (el.dataset.to.startsWith('#/review') && !el.dataset.to.includes('cat=')) rvCat = 'all'; nav(el.dataset.to, true); },
+  back:el => goBack(el.dataset.parent),
+  up:el => goUp(el.dataset.parents.split(' ')),
+  info:infoSheet,
+  'sheet-close':() => closeSheet(),
+  reset:() => { S = seed(); save(); session = null; rvCat = 'all'; closeSheet(true); nav('#/home', true); render(true); toast('기록을 지우고 처음 상태로 되돌렸어요.'); },
+  sample:() => { S = sample(); save(); session = null; rvCat = 'all'; closeSheet(true); render(true); toast('며칠 써 본 학습자의 예시 기록을 불러왔어요.'); },
+  'q-pick':el => {
+    if (QZ.checked) return;
+    const i = +el.dataset.i, at = QZ.pick.indexOf(i);
+    if (PAGES[QZ.pid].quiz[QZ.i].type !== 'order') QZ.pick = [i];
+    else if (at >= 0) QZ.pick = QZ.pick.slice(0, at); else QZ.pick.push(i);
+    const y = $('#qbody', cur).scrollTop; paintQuiz(); $('#qbody', cur).scrollTop = y;
+    $(`.qopt[data-i="${i}"]`, cur).focus({ preventScroll:true });
+  },
+  'q-hear':el => Voice.speak(PAGES[QZ.pid].quiz[QZ.i].say, { rate:el.dataset.slow ? .6 : 1 }),
+  'q-ipa':showIpa,
+  'q-check':() => { quiet(); QZ.checked = true; QZ.res[QZ.i] = qRight(PAGES[QZ.pid].quiz[QZ.i]); paintQuiz(); },
+  'q-next':() => {
+    if (QZ.i + 1 < PAGES[QZ.pid].quiz.length) { QZ.i++; QZ.pick = []; QZ.checked = false; paintQuiz(); $('#qbody', cur).scrollTop = 0; return; }
+    S.quiz[QZ.pid] = QZ.res; save(); nav(`#/sdone/${QZ.pid}`, true);
+  },
+  bm:el => { const id = el.dataset.id; S.bm[id] = !S.bm[id]; save(); el.setAttribute('aria-pressed', !!S.bm[id]); toast(S.bm[id] ? '이 세션을 북마크했어요.' : '북마크를 지웠어요.'); },
+  sel:el => { setAll(false); selectSent(el.dataset.sid, true); },
+  hear:el => { setAll(false); hearSent(el.dataset.sid); },
+  all:() => { if (autoplay) { setAll(false); Voice.stop(); } else { setAll(true); playAll(pageSel || PAGES[route().id].sents[0]); } },
+  rate:el => { S.rate = S.rate < 1 ? 1 : .75; save(); cur.querySelectorAll('[data-act="rate"]').forEach(b => b.setAttribute('aria-pressed', S.rate < 1)); toast(S.rate < 1 ? '원어민 발음을 0.75배로 천천히 들려줘요.' : '원래 속도로 들려줘요.'); },
+  ko:el => { S.showKo = !S.showKo; save(); el.setAttribute('aria-pressed', S.showKo); cur.querySelectorAll('.srow .ko').forEach(k => { k.hidden = !S.showKo; }); },
+  listen:el => {
+    if (el.classList.contains('playing')) return Voice.stop();
+    const ws = cur.querySelectorAll('#sent .w');
+    el.classList.add('playing'); el.innerHTML = `${ico('stop')}<span>멈추기</span>`;
+    Voice.speak(SENT[C.sid].en, { rate:S.rate, onword:i => ws.forEach((w, k) => w.classList.toggle('on', k === i)),
+      onend:() => { ws.forEach(w => w.classList.remove('on')); if (el.isConnected) { el.classList.remove('playing'); el.innerHTML = `${ico('play')}<span>원어민 발음 듣기</span>`; } } });
+  },
+  rec:() => recToggle(false),
+  'rec-sim':() => { if (!S.said.mic) { S.said.mic = 1; } recToggle(true); },
+  retry:() => { quiet(); C.phase = 'ready'; C.err = ''; C.res = null; paintCoach(); $('#cbody', cur).scrollTop = 0; },
+  next:() => { const nx = nextTarget(); if (nx.to) nav(nx.to, true); else goTo(nx.back); },
+  word:el => wordSheet(+el.dataset.i),
+  'word-hear':el => Voice.speak(el.dataset.w, { rate:el.dataset.slow ? .6 : 1 }),
+  'ab-nat':el => { if (el.classList.contains('playing')) return quiet(), setPlaying('', false), playhead(null); stopMine(); abNative('ab-nat'); },
+  'ab-me':el => { if (el.classList.contains('playing')) return quiet(), setPlaying('', false), playhead(null); Voice.stop(); abMine('ab-me'); },
+  'ab-both':el => { if (el.classList.contains('playing')) return quiet(), setPlaying('', false), playhead(null); stopMine(); abNative('ab-both', () => { seqTimer = setTimeout(() => abMine('ab-both'), 350); }); },
+  'rv-remove':() => { S.review = S.review.filter(x => x !== C.sid); save(); C.res.ev = null; paintResult($('#cbody', cur), $('#cdock', cur)); toast('복습 목록에서 뺐어요.'); },
+  'rv-add':() => { if (!S.review.includes(C.sid)) S.review.push(C.sid); S.grad = S.grad.filter(x => x !== C.sid); save(); C.res.ev = 'kept'; paintResult($('#cbody', cur), $('#cdock', cur)); toast('복습 목록에 담았어요.'); },
+  'rv-cat':el => { rvCat = el.dataset.cat; render(true); },
+  'rv-start':el => startReview(el.dataset.sid),
+  'rv-again':() => { rvCat = 'all'; startReview(); },
+  day:el => { daySel = +el.dataset.i; cur.querySelectorAll('.bars button').forEach((b, i) => b.setAttribute('aria-pressed', i === daySel)); },
+};
+app.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el || !app.contains(el) || el.disabled) return;
+  const fn = ACT[el.dataset.act]; if (fn) fn(el, e);
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && sheetEl) closeSheet(); });
+addEventListener('pagehide', () => { quiet(); cancelRec(); });
+try { speechSynthesis.getVoices(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', () => speechSynthesis.getVoices()); } catch (e) {}
+
+if (!location.hash) { try { history.replaceState({ i:0 }, '', '#/home'); } catch (e) {} }
+render(true);
+})();
+</script>
+</body>
+</html>
